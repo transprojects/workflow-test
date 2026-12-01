@@ -59,17 +59,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
 	$dest_print = $_POST['work_dir'].$post['volume_folder']."/".$post['pub_id']."/".$post['stage']."/".$post['dept_name']."/Print";   //Graphics XML source folder or file
 	
 	
-		$stage_issue=preg_replace("/ISS([0-9]+)/","ISS",$post['stage']);
+		// Backup to \\10.10.10.22\Backup removed from submit (01-12-2026): PHP waited for the whole
+		// folder copy before saving the status, so the Graphics page hung on submit.
+		/* $stage_issue=preg_replace("/ISS([0-9]+)/","ISS",$post['stage']);
 				if($stage_issue!='ISSCOR')
 				{
 
 			    $pbkp_python_file = "C:/LAMP/Apache/htdocs/workflow-new/productionbackup/backup_department_files.py";
-				$dest_pbkp_dept_file = $_POST['work_dir'].$post['volume_folder']."/".$post['pub_id']."/".$post['stage']."/".$post['dept_name']."/"; // destination folder or file 
+				$dest_pbkp_dept_file = $_POST['work_dir'].$post['volume_folder']."/".$post['pub_id']."/".$post['stage']."/".$post['dept_name']."/"; // destination folder or file
 				$python_bkp_article_dept ='C:\\Windows\\py.exe "'.$pbkp_python_file.'" "'.$dest_pbkp_dept_file.'" "'.$post['id'].'" "'.$post['stage'].'" "'.$post['department_id'].'" "'.$post['tr_id'].'"';
 				ob_start();
 				system($python_bkp_article_dept);
 				ob_end_clean();
-				}
+				} */
 				
 				
 				
