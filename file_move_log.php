@@ -95,7 +95,7 @@ $base = isset($_COOKIE['set_url']) ? $_COOKIE['set_url'] : '';
 <body>
 <div class="wholeouter">
   <?php include("includes/top-header.php"); ?>
-  <?php lu_hero('File movement log', 'Start Work &rsaquo; files copied to the next department', '#', ''); ?>
+  <?php lu_hero('File movement log', 'Start Work &rsaquo; files copied to the next department &middot; <a href="ftp_stage_move_log.php" style="color:inherit;text-decoration:underline">Stage file move log (FTP download)</a>', '#', ''); ?>
   <div class="fm-wrap">
     <form class="fm-filter" id="fm-form" method="get" action="file_move_log.php">
       <div><label>Article ID</label><input type="text" name="pub" value="<?php echo $e($pub); ?>" placeholder="e.g. ATCS-OA-26-00129_Terada"></div>
