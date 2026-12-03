@@ -57,7 +57,7 @@ $offset = ($pg - 1) * $per;
 
 $batches = array();
 $rs = $db->query("SELECT batch_id, MAX(moved_on) AS at, MIN(customer_code) AS customer_code, MIN(article_id) AS article_id, MIN(from_stage) AS from_stage, MIN(to_stage) AS to_stage,
-                         SUM(result='Moved') AS moved, SUM(result='Failed') AS failed
+                         SUM(result='Moved') AS moved, SUM(result='Failed') AS failed, SUM(file_size) AS total_size
                   FROM ftp_stage_file_move_log WHERE $W GROUP BY batch_id ORDER BY at DESC LIMIT $offset, $per");
 while ($rs && ($b = $rs->fetch_assoc())) { $batches[] = $b; }
 $custs = array(); $rc = $db->query("SELECT DISTINCT customer_code FROM ftp_stage_file_move_log ORDER BY customer_code");
@@ -65,7 +65,7 @@ while ($rc && ($c = $rc->fetch_assoc())) { $custs[] = $c['customer_code']; }
 $stages = array(); $rg = $db->query("SELECT DISTINCT to_stage FROM ftp_stage_file_move_log WHERE to_stage<>'' ORDER BY to_stage");
 while ($rg && ($g = $rg->fetch_assoc())) { $stages[] = $g['to_stage']; }
 $e = function ($s) { return htmlspecialchars((string)$s, ENT_QUOTES); };
-$size = function ($b) { if ($b === null || $b === '') { return ''; } $b = (float)$b; return $b >= 1048576 ? round($b / 1048576, 1) . ' MB' : max(1, round($b / 1024)) . ' KB'; };
+$size = function ($b) { if ($b === null || $b === '') { return ''; } $b = (float)$b; return $b >= 1073741824 ? round($b / 1073741824, 2) . ' GB' : ($b >= 1048576 ? round($b / 1048576, 1) . ' MB' : max(1, round($b / 1024)) . ' KB'); };
 $qs = function ($over) use ($pub, $cust, $stage, $only, $per, $from_dt, $to_dt) {
 	$p = array('pub' => $pub, 'cust' => $cust, 'stage' => $stage, 'result' => $only, 'per' => $per, 'from_dt' => $from_dt, 'to_dt' => $to_dt);
 	foreach ($over as $k => $v) { $p[$k] = $v; }
@@ -138,6 +138,7 @@ $base = isset($_COOKIE['set_url']) ? $_COOKIE['set_url'] : '';
         <span class="fm-pill note" title="Previous stage to new stage"><?php echo $e($b['from_stage'] ?: '-'); ?> &rarr; <?php echo $e($b['to_stage'] ?: '-'); ?></span>
         <span class="m"><?php echo $e($b['customer_code']); ?> &middot; moved by FTP download &middot; <?php echo $e(date('d-M-Y H:i:s', strtotime($b['at']))); ?></span>
         <span style="flex:1"></span>
+        <span class="fm-pill note" title="Total size of the files listed below"><?php echo $e($size($b['total_size']) ?: '0 KB'); ?> total</span>
         <span class="fm-pill ok"><?php echo (int)$b['moved']; ?> moved</span>
         <?php if ((int)$b['failed']) { ?><span class="fm-pill bad"><?php echo (int)$b['failed']; ?> failed</span><?php } ?>
       </div>
