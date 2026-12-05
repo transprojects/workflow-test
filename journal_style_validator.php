@@ -5,17 +5,17 @@ require_once('email-functions.php');
 require_once __DIR__ . '/includes/path_map.php';   // wf_existing_dir(): J:/ <-> E:/New_Workflow_Files/
 
 // Bypass notification recipients, per validator tool — each tool has its own "To", but CC/BCC
-// follow the same concept (QA cc'd, marimuthu bcc'd), minus whichever address is already the "To".
+// follow the same concept (techsupport bcc'd). 2026-12-04: murali removed from all lists; bcc marimuthu -> techsupport.
 $style_validator_notify = array(
 	'peerj' => array(
 		'to'  => 'ananthi@transforma.in',
-		'cc'  => 'murali@transforma.in',
-		'bcc' => 'marimuthu@transforma.in',
+		'cc'  => '',
+		'bcc' => 'techsupport@transforma.in',
 	),
 	'iap' => array(
-		'to'  => 'murali@transforma.in,dhamodaran@transforma.in,manikandan@transforma.in',
+		'to'  => 'dhamodaran@transforma.in,manikandan@transforma.in',
 		'cc'  => 'ananthi@transforma.in,jeyakumar@transforma.in,kannan@transforma.in',
-		'bcc' => 'marimuthu@transforma.in',
+		'bcc' => 'techsupport@transforma.in',
 	),
 );
 
