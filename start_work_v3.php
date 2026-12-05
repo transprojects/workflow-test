@@ -262,7 +262,7 @@ function sw_pkg_status($db, $kind, $inw_id, $stage, $work_dir, $volume_folder, $
 }
 
 /* returns array('problems' => [text...], 'checked' => [[dest, exts, found]...]) */
-function sw_required_files_core($db, $cust_id, $j_id, $dept_id, $stage, $pub_id, $work_dir, $volume_folder, $dept_name, $J_name, $wf_id = 0)
+function sw_required_files_core($db, $cust_id, $j_id, $dept_id, $stage, $pub_id, $work_dir, $volume_folder, $dept_name, $J_name, $wf_id = 0, $inw_id = 0)
 {
 	$none = array('problems' => array(), 'checked' => array());
 	$cust_id = (int)$cust_id; $j_id = (int)$j_id; $dept_id = (int)$dept_id;
@@ -282,7 +282,7 @@ function sw_required_files_core($db, $cust_id, $j_id, $dept_id, $stage, $pub_id,
 		if ($jv !== '' && ($jv === (string)(int)$wf_id || ($wn && $jv === (string)$wn['wf_name']))) { return $none; }
 	}
 
-	$r  = $db->query("SELECT mf_id FROM `inw_move_files` WHERE cust_id = ".$cust_id." AND j_id = ".$j_id." AND dept_id = ".$dept_id);
+	require_once __DIR__.'/includes/mf_optional.php'; mf_optional_ensure($db); require_once __DIR__.'/includes/mf_input_type.php'; $r  = $db->query("SELECT mf_id FROM `inw_move_files` WHERE cust_id = ".$cust_id." AND j_id = ".$j_id." AND dept_id = ".$dept_id.mf_input_cond($db, $cust_id, $j_id, $inw_id));
 	$fe = $r ? $r->fetch_assoc() : null;
 	$stage_key = preg_replace('/[0-9]+/', '', $stage);                /* the stage as Move Files keys it (JSTAGE1 -> JSTAGE) */
 	/* mf_id 0 = nothing set up for this journal + department (the banner offers "Add"); > 0 = set up, but not for this stage ("Edit") */
@@ -306,9 +306,9 @@ function sw_required_files_core($db, $cust_id, $j_id, $dept_id, $stage, $pub_id,
 		|| ($cust_id==53 && $dept_id==5);   /* NOW_Finals_ZIP.py builds the zip during the submit */
 
 	$cur  = preg_replace('/[0-9]+/', '', $stage);
-	$r    = $db->query("SELECT d.move_files, d.move_name_rules, d.dept_id, m.dept_name FROM `inw_move_files_dept_wise` d
+	$r    = $db->query("SELECT d.move_files, d.optional_files, d.move_name_rules, d.dept_id, m.dept_name FROM `inw_move_files_dept_wise` d
 	                    LEFT JOIN adm_dept_master m ON m.dept_code = d.dept_id
-	                    WHERE d.mf_id = ".(int)$fe['mf_id']." AND d.stage = '".$db->real_escape_string($cur)."' AND d.move_files <> ''");
+	                    WHERE d.mf_id = ".(int)$fe['mf_id']." AND d.stage = '".$db->real_escape_string($cur)."' AND (d.move_files <> '' OR d.optional_files <> '')");
 	$src  = $work_dir.$volume_folder."/".$pub_id."/".$stage."/".$dept_name."/";
 	$out  = $none;
 	$seen = array();
@@ -320,12 +320,17 @@ function sw_required_files_core($db, $cust_id, $j_id, $dept_id, $stage, $pub_id,
 		$exts = array();
 		foreach (explode('|', $row['move_files']) as $e) { $e = strtolower(trim($e, " .\t")); if ($e !== '') { $exts[] = $e; } }
 		if ($builds_pkg) { $exts = array_values(array_diff($exts, array('zip'))); }
-		if (!$exts) { continue; }
+		$opt = array();   /* optional extensions of this destination (never required): which ones are in the folder now */
+		foreach (mfn_ext_list($row['optional_files']) as $e) { if (!in_array($e, $exts, true)) { $sc1 = sw_scan($src, array($e), array(), $pub_id); $opt[$e] = $sc1['found']; } }
+		if (!$exts) {
+			if ($opt) { $out['checked'][] = array('dest' => $row['dept_name'], 'exts' => array(), 'optional' => $opt, 'rules' => array(), 'found' => true, 'dir' => $src, 'asked' => $src, 'mapped' => false, 'exists' => is_dir($src), 'seen' => array(), 'err' => ''); }
+			continue;
+		}
 		$key = implode('|', $exts);
 		$rules = mfn_parse_rules($row['move_name_rules']);
 		$scan  = sw_scan($src, $exts, $rules, $pub_id);
 		$found = $scan['found'];
-		$out['checked'][] = array('dest' => $row['dept_name'], 'exts' => $exts, 'rules' => mfn_rules_for_display($rules, $pub_id), 'found' => $found,
+		$out['checked'][] = array('dest' => $row['dept_name'], 'exts' => $exts, 'rules' => mfn_rules_for_display($rules, $pub_id), 'optional' => $opt, 'found' => $found,
 		                          'dir' => $scan['dir'], 'asked' => $src, 'mapped' => $scan['mapped'], 'exists' => $scan['exists'], 'seen' => $scan['seen'], 'err' => $scan['err']);
 		if (!$found && !isset($seen[$key.'|'.$row['dept_name']])) {
 			$seen[$key.'|'.$row['dept_name']] = 1;
@@ -334,6 +339,8 @@ function sw_required_files_core($db, $cust_id, $j_id, $dept_id, $stage, $pub_id,
 		}
 	}
 	$out['configured'] = $configured;
+	$out['input_type'] = mf_input_resolve($db, $cust_id, $j_id, $inw_id);       /* which input type's movement is used */
+	$out['article_type'] = mf_article_input_type($db, $inw_id);                /* the article's own input type */
 	if (!$configured) { $out['mf_id'] = (int)$fe['mf_id']; $out += $ids; }
 	return $out;
 }
@@ -341,7 +348,7 @@ function sw_required_files_core($db, $cust_id, $j_id, $dept_id, $stage, $pub_id,
 /* the file check plus the package check (when this stage has a "Package creation" step) */
 function sw_required_files($db, $cust_id, $j_id, $dept_id, $stage, $pub_id, $work_dir, $volume_folder, $dept_name, $J_name, $wf_id = 0, $inw_id = 0)
 {
-	$r = sw_required_files_core($db, $cust_id, $j_id, $dept_id, $stage, $pub_id, $work_dir, $volume_folder, $dept_name, $J_name, $wf_id);
+	$r = sw_required_files_core($db, $cust_id, $j_id, $dept_id, $stage, $pub_id, $work_dir, $volume_folder, $dept_name, $J_name, $wf_id, $inw_id);
 	$kind = sw_pkg_kind($cust_id, $J_name, $stage, $dept_name, $dept_id);
 	if ($kind !== '' && (int)$inw_id > 0) {
 		$pk = sw_pkg_status($db, $kind, $inw_id, $stage, $work_dir, $volume_folder, $pub_id);
@@ -644,12 +651,12 @@ function sw3_pre_delivery_data($db, $a) {
 	$errors = array(); $warnings = array();
 
 	/* Move Files configuration into Delivery for this department / stage */
-	$exts = array(); $configured = false; $rule_lists = array();
+	require_once __DIR__.'/includes/mf_input_type.php'; require_once __DIR__.'/includes/mf_optional.php'; mf_optional_ensure($db); $exts = array(); $req_exts = array(); $configured = false; $rule_lists = array();
 	if ($ctx['kind'] != 'auto') {
-		$r = $db->query("SELECT d.move_files, d.move_name_rules FROM inw_move_files f JOIN inw_move_files_dept_wise d ON d.mf_id = f.mf_id
-			WHERE f.cust_id = " . (int)$a['cust_id'] . " AND f.j_id = " . (int)$a['j_id'] . " AND f.dept_id = " . (int)$a['department_id'] . "
-			AND d.dept_id = 15 AND d.stage = '" . $db->real_escape_string($stage_key) . "' AND d.move_files <> ''");
-		while ($r && ($row = $r->fetch_assoc())) { $configured = true; mfn_add_to_lists($rule_lists, $row['move_files'], $row['move_name_rules']); foreach (explode('|', $row['move_files']) as $e) { $e = strtolower(trim($e, " .\t")); if ($e !== '') { $exts[$e] = $e; } } }
+		$r = $db->query("SELECT d.move_files, d.optional_files, d.move_name_rules FROM inw_move_files f JOIN inw_move_files_dept_wise d ON d.mf_id = f.mf_id
+			WHERE f.cust_id = " . (int)$a['cust_id'] . " AND f.j_id = " . (int)$a['j_id'] . "" . mf_input_cond($db, $a['cust_id'], $a['j_id'], $a['id'], 'f.') . " AND f.dept_id = " . (int)$a['department_id'] . "
+			AND d.dept_id = 15 AND d.stage = '" . $db->real_escape_string($stage_key) . "' AND (d.move_files <> '' OR d.optional_files <> '')");
+		while ($r && ($row = $r->fetch_assoc())) { $configured = true; foreach (mfn_ext_list($row['move_files']) as $e) { $req_exts[$e] = $e; } $row['move_files'] = mf_merge_files($row['move_files'], $row['optional_files']); mfn_add_to_lists($rule_lists, $row['move_files'], $row['move_name_rules']); foreach (explode('|', $row['move_files']) as $e) { $e = strtolower(trim($e, " .\t")); if ($e !== '') { $exts[$e] = $e; } } }
 	}
 	$files = array(); $moving = 0; $src_paths = array();
 	foreach (sw3_scan($src) as $f) {
@@ -669,8 +676,8 @@ function sw3_pre_delivery_data($db, $a) {
 	$cfg_rows = array();
 	foreach ($exts as $x) {
 		$found = array(); foreach ($files as $f) { if ($f['will_move'] && strtolower(pathinfo($f['name'], PATHINFO_EXTENSION)) === $x) { $found[] = $f['rel']; } }
-		$cfg_rows[] = array('ext' => $x, 'found' => $found);
-		if (!$found) { $warnings[] = '.' . $x . ' is required by the Move Files configuration but is not in the ' . $dd['dept_name'] . ' folder.'; }
+		$cfg_rows[] = array('ext' => $x, 'found' => $found, 'optional' => !isset($req_exts[$x]));
+		if (!$found && isset($req_exts[$x])) { $warnings[] = '.' . $x . ' is required by the Move Files configuration but is not in the ' . $dd['dept_name'] . ' folder.'; }
 	}
 	if ($ctx['kind'] != 'auto' && !$configured) { $warnings[] = 'No file movement is configured for ' . $stage_key . ' / ' . $dd['dept_name'] . ' - nothing will be moved to Delivery.'; }
 	elseif ($ctx['kind'] != 'auto' && $configured && !$moving) { $warnings[] = 'No file in the ' . $dd['dept_name'] . ' folder matches the Move Files configuration - Delivery would receive nothing.'; }
@@ -814,7 +821,7 @@ function sw3_report($row) {
 		. $tr('Goes to', sw3_h($row['to_label'])) . $tr('Confirmed by', sw3_h($row['user_name']) . ' (ID ' . sw3_h($row['user_id']) . ', ' . sw3_h($row['ip']) . ')') . $tr('Popup shown', sw3_h($row['shown_at'])) . $tr('Decision', sw3_h($dec)) . '</table>'
 		. '<h3 style="margin:18px 0 6px;font-size:15px;color:#14304a;">Files that go to Delivery</h3>' . ($moving !== '' ? $moving : '<p style="color:#b87800;margin:6px 0;">No file matched the Move Files configuration.</p>')
 		. ($stay !== '' ? '<h3 style="margin:18px 0 6px;font-size:15px;color:#14304a;">Other files in the folder (stay here)</h3>' . $stay : '');
-	if (is_array($cfg) && !empty($cfg['rows'])) { $b .= '<h3 style="margin:18px 0 6px;font-size:15px;color:#14304a;">Move Files configuration</h3>'; foreach ($cfg['rows'] as $c) { $b .= '<div>' . (!empty($c['found']) ? '<strong style="color:#2e8b57;">&#10003;</strong>' : '<strong style="color:#c0392b;">&#10007;</strong>') . ' <strong>.' . sw3_h($c['ext']) . '</strong> &mdash; ' . (!empty($c['found']) ? sw3_h(implode(', ', $c['found'])) : '<span style="color:#c0392b;">not in the folder</span>') . '</div>'; } }
+	if (is_array($cfg) && !empty($cfg['rows'])) { $b .= '<h3 style="margin:18px 0 6px;font-size:15px;color:#14304a;">Move Files configuration</h3>'; foreach ($cfg['rows'] as $c) { $b .= '<div>' . (!empty($c['found']) ? '<strong style="color:#2e8b57;">&#10003;</strong>' : '<strong style="color:#c0392b;">&#10007;</strong>') . ' <strong>.' . sw3_h($c['ext']) . '</strong>' . (!empty($c['optional']) ? ' (optional)' : '') . ' &mdash; ' . (!empty($c['found']) ? sw3_h(implode(', ', $c['found'])) : (!empty($c['optional']) ? '<span style="color:#5b6b7b;">not present (optional)</span>' : '<span style="color:#c0392b;">not in the folder</span>')) . '</div>'; } }
 	if (is_array($auto)) { $b .= '<h3 style="margin:18px 0 6px;font-size:15px;color:#14304a;">' . sw3_h($auto['label']) . '</h3>'; foreach ($auto['package'] as $f) { $b .= $line($f) ; } if (empty($auto['package'])) { $b .= '<p style="color:#c0392b;">No package found.</p>'; } }
 	$dbf = json_decode(isset($row['dest_before']) ? $row['dest_before'] : '', true); if (!is_array($dbf)) { $dbf = array(); }
 	if ($dbf) {
@@ -5037,7 +5044,7 @@ $insert=mysqli_query($db,"insert into tbl_query_client(`jid`,`cust_id`,`aid`,`fr
 
 ///// Get the Accept files from New Configuration based on Customer/Journal/Dept/Stage//////
 
- $fe_query = "SELECT mf_id FROM `inw_move_files` WHERE cust_id = '".$artilce_info['cust_id']."' AND j_id = '".$artilce_info['j_id']."' AND dept_id = '".$post['department_id']."';";
+ require_once __DIR__.'/includes/mf_input_type.php'; require_once __DIR__.'/includes/mf_optional.php'; mf_optional_ensure($db); $fe_query = "SELECT mf_id FROM `inw_move_files` WHERE cust_id = '".$artilce_info['cust_id']."' AND j_id = '".$artilce_info['j_id']."' AND dept_id = '".$post['department_id']."'".mf_input_cond($db, $artilce_info['cust_id'], $artilce_info['j_id'], isset($post['id']) ? $post['id'] : 0).";";
 $fe_result = $db->query($fe_query) or ($db->error);
 $fe_info = $fe_result->fetch_assoc();
 fml_ctx($db, array('inw_id' => (int)$post['id'], 'pub_id' => $post['pub_id'], 'cust_id' => (int)$post['cust_id'], 'stage' => $post['stage'], 'from_dept' => $post['dept_name'], 'to_dept' => '', 'src' => $src, 'counts' => array()));
@@ -5047,11 +5054,12 @@ if (!$fe_info || empty($fe_info['mf_id'])) { fml_add('NOTE', 'SKIPPED', '', $src
 
 //// According to New configuration we are moving the files /////
 $cur_stage = preg_replace('/[0-9]+/', '', $post['stage']);
- $fef_query = "SELECT move_files,move_name_rules,move_folders,dept_id FROM `inw_move_files_dept_wise` WHERE mf_id = '".$fe_info['mf_id']."' AND stage = '".$cur_stage."';";
+ $fef_query = "SELECT move_files,optional_files,move_name_rules,move_folders,dept_id FROM `inw_move_files_dept_wise` WHERE mf_id = '".$fe_info['mf_id']."' AND stage = '".$cur_stage."';";
 $fef_result = $db->query($fef_query) or ($db->error);
 if ($fe_info && !empty($fe_info['mf_id']) && $fef_result && $fef_result->num_rows == 0) { fml_add('NOTE', 'SKIPPED', '', $src, '', 'A file movement exists for this customer / journal / department, but it has no destination for stage ' . $cur_stage . ', so no files were copied to the next department.'); }
 while($fef_info = $fef_result->fetch_assoc())
 {
+	$fef_info['move_files'] = mf_merge_files($fef_info['move_files'], $fef_info['optional_files']);   /* required + optional files are all copied */
 	/// Create the dept destination folder /////
 	$dept_result = $db->query("SELECT dept_name FROM adm_dept_master WHERE dept_code = ".$fef_info['dept_id'].";");
 	$dept_name = $dept_result ? $dept_result->fetch_assoc() : null;
@@ -6593,6 +6601,10 @@ $("#Author_Validaion").click(function () {
   .sw-ext{padding:3px 11px;border-radius:20px;background:#eaf2fa;color:#1b6ca8;font-weight:700;font-size:13px;}
   .sw-rule{display:inline-block;margin:2px 8px 2px 0;padding:2px 9px;border-radius:12px;background:#fff7e8;border:1px solid #f2dcae;color:#4a3a14;font-size:12px;}
   .sw-state{margin-left:auto;font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.5px;}
+  .sw-mv{margin-top:4px;font-size:12px;color:#4a5b70;} .sw-mv b{color:#14304a;} .sw-mv .sw-mv-fb{color:#b87800;}
+  .sw-opt-lbl{margin-left:6px;font-size:10.5px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:#8a97a6;}
+  .sw-ext.sw-ext-opt{background:#f3f4f6;color:#8a97a6;border:1px dashed #cdd5df;}
+  .sw-ext.sw-ext-opt.on{background:#e6f6ee;color:#1e7a4d;border:1px solid #b6e2c9;}
   .sw-files li.ok .sw-state{color:#1e9e61;} .sw-files li.bad .sw-state{color:#d64545;}
   @keyframes swFilesIn{from{opacity:0;transform:translateY(-10px);}to{opacity:1;transform:none;}}
   @keyframes swPulse{0%,100%{box-shadow:0 0 0 0 rgba(214,69,69,.5);}50%{box-shadow:0 0 0 12px rgba(214,69,69,0);}}
@@ -6964,7 +6976,7 @@ $("#Author_Validaion").click(function () {
       });
       h += '<div class="sw3-sec"><i class="fa fa-exchange"></i> MOVE FILES CONFIGURATION &rarr; DELIVERY</div>';
       if (!r.config.configured) { h += '<div class="sw3-card warn">No file movement is configured for this stage and department.</div>'; }
-      $.each(r.config.rows, function (i, c) { var ok = c.found.length > 0; h += '<div class="sw3-card ' + (ok ? 'ok' : 'warn') + ' slim"><b>.' + esc(c.ext) + '</b> &mdash; ' + (ok ? esc(c.found.join(', ')) : 'not in the folder') + '</div>'; });
+      $.each(r.config.rows, function (i, c) { var ok = c.found.length > 0; h += '<div class="sw3-card ' + (ok ? 'ok' : (c.optional ? 'ok' : 'warn')) + ' slim"><b>.' + esc(c.ext) + '</b>' + (c.optional ? ' <i>(optional)</i>' : '') + ' &mdash; ' + (ok ? esc(c.found.join(', ')) : (c.optional ? 'not present - fine, it is optional' : 'not in the folder')) + '</div>'; });
     }
     if (r.auto) {
       h += '<div class="sw3-sec"><i class="fa fa-cloud-upload"></i> ' + esc(r.auto.label.toUpperCase()) + '</div>';
@@ -7128,10 +7140,12 @@ $("#Author_Validaion").click(function () {
       var miss = (r.problems || []).length, items = '', dbg = '', shown = {};
       $.each(r.checked, function (i, c) {
         var exts = $.map(c.exts, function (e) { return '<span class="sw-ext">.' + esc(e) + '</span>'; }).join('');
+        var opts = $.map(c.optional || {}, function (f, e) { return '<span class="sw-ext sw-ext-opt' + (f ? ' on' : '') + '" title="' + (f ? 'Optional - found in the folder, it will be moved' : 'Optional - not in the folder, nothing is needed') + '">.' + esc(e) + (f ? ' &#10003;' : '') + '</span>'; }).join('');
+        var optLbl = opts ? '<span class="sw-opt-lbl">optional</span>' + opts : '';
         var rl = $.map(c.rules || {}, function (p, e) { return '<span class="sw-rule" title="Move Files naming rule">.' + esc(e) + ' named <b>' + esc(p) + '</b></span>'; }).join('');
         items += '<li class="' + (c.found ? 'ok' : 'bad') + '"><span class="sw-mark">' + (c.found ? '&#10003;' : '&#10007;') + '</span>' +
-                 '<span class="sw-what">Moving to <b>' + esc(c.dest) + '</b> needs one of</span> ' + exts + rl +
-                 '<span class="sw-state">' + (c.found ? 'found' : 'not found') + '</span></li>';
+                 '<span class="sw-what">Moving to <b>' + esc(c.dest) + '</b> ' + (c.exts.length ? 'needs one of' : 'moves when present') + '</span> ' + exts + rl + optLbl +
+                 '<span class="sw-state">' + (c.exts.length ? (c.found ? 'found' : 'not found') : 'optional') + '</span></li>';
         if (!c.found && c.dir && !shown[c.dir]) {
           shown[c.dir] = 1;
           dbg += '<div class="sw-dbg">The server looked in <code>' + esc(c.dir) + '</code>' + (c.mapped ? ' <i>(mapped from <code>' + esc(c.asked) + '</code>)</i>' : '') + ' &ndash; ' +
@@ -7140,10 +7154,11 @@ $("#Author_Validaion").click(function () {
                               (c.err ? ' (' + esc(c.err) + ')' : '')) + '</div>';
         }
       });
+      var mvLbl = r.input_type ? '<div class="sw-mv">Movement used: <b>' + esc(r.input_type) + '</b> input type' + (r.article_type && r.article_type.toLowerCase() !== r.input_type.toLowerCase() ? ' <span class="sw-mv-fb">&mdash; this article is <b>' + esc(r.article_type) + '</b> but no ' + esc(r.article_type) + ' movement is set up, so the ' + esc(r.input_type) + ' one is used</span>' : (r.article_type ? ' <span>(matches this article)</span>' : '')) + '</div>' : '';
       var $b = $('<div id="sw-files" class="sw-files ' + (miss ? 'bad' : 'ok') + '" role="alert">' +
                  '<div class="sw-files-head"><span class="sw-files-ico">' + (miss ? '!' : '&#10003;') + '</span><div style="flex:1">' +
                  '<div class="sw-files-title">' + (miss ? 'Required files are missing' : 'Files are ready for the next department') + '</div>' +
-                 '<div class="sw-files-sub">' + (miss ? 'You cannot submit as <b>Completed</b> until these files are in this department&#39;s folder.' : 'All required files were found. You can submit as <b>Completed</b>.') + '</div>' +
+                 '<div class="sw-files-sub">' + (miss ? 'You cannot submit as <b>Completed</b> until these files are in this department&#39;s folder.' : 'All required files were found. You can submit as <b>Completed</b>.') + '</div>' + mvLbl +
                  '</div>' + (miss ? '<a href="#" class="sw-recheck"><i class="fa fa-refresh"></i> Re-check</a>' : '') + '</div><ul>' + items + '</ul>' + (miss ? dbg : '') + '</div>');
       $hero.append($b);
       $b.find('.sw-recheck').on('click', function (e) { e.preventDefault(); var $a = $(this).addClass('busy'); runCheck().always(function () { $a.removeClass('busy'); }); });

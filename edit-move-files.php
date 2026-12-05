@@ -5,6 +5,10 @@ include_once "includes/change_log_mail.php";
 require_once __DIR__ . '/includes/move_naming.php';
 require_once __DIR__ . '/includes/mf_cut.php';
 mf_cut_ensure($db);
+require_once __DIR__ . '/includes/mf_input_type.php';
+mf_input_ensure($db);
+require_once __DIR__ . '/includes/mf_optional.php';
+mf_optional_ensure($db);
 
 /**
  * Build the old -> new diff for a Move Files edit and email it via the shared helper.
@@ -13,7 +17,7 @@ function send_move_files_change_log($mf_id, $old_header, $old_rows, $post, $stag
 {
     $log = "[Header changes]\r\n";
     $changes = 0;
-    $header_fields = array('cust_id' => 'Customer', 'j_id' => 'Journal', 'b_id' => 'B ID', 'dept_id' => 'Department');
+    $header_fields = array('cust_id' => 'Customer', 'j_id' => 'Journal', 'b_id' => 'B ID', 'dept_id' => 'Department', 'input_type' => 'Input type');
     foreach ($header_fields as $f => $label) {
         $old = isset($old_header[$f]) ? $old_header[$f] : '';
         $new = isset($post[$f]) ? $post[$f] : '';
@@ -36,6 +40,13 @@ function send_move_files_change_log($mf_id, $old_header, $old_rows, $post, $stag
             $new_d = isset($new_folders[$stage][$dept]) ? $new_folders[$stage][$dept] : '';
             $old_f = isset($old_rows[$stage][$dept]['move_files']) ? $old_rows[$stage][$dept]['move_files'] : '';
             $old_d = isset($old_rows[$stage][$dept]['move_folders']) ? $old_rows[$stage][$dept]['move_folders'] : '';
+            $old_o = isset($old_rows[$stage][$dept]['optional_files']) ? $old_rows[$stage][$dept]['optional_files'] : '';
+            $new_o = mf_clean_optional($new_f, isset($_POST['optional'][$stage][$dept]) ? $_POST['optional'][$stage][$dept] : '');
+            if ($old_o !== $new_o) {
+                $log .= "  Stage: $stage_label | Dept: $dept | Optional files : '$old_o' -> '$new_o'
+";
+                $dept_changes++;
+            }
             if ($old_f !== $new_f) {
                 $log .= "  Stage: $stage_label | Dept: $dept | Files  : '$old_f' -> '$new_f'\r\n";
                 $dept_changes++;
@@ -82,7 +93,7 @@ if (isset($_POST['action']) && $_POST['action'] == 'update') {
 
   /// Customer / journal / department identify the record and cannot be changed here (a change could duplicate another record) ///
   if (!empty($old_header)) {
-      foreach (array('cust_id', 'j_id', 'b_id', 'dept_id') as $hk) { $post[$hk] = $old_header[$hk]; }
+      foreach (array('cust_id', 'j_id', 'b_id', 'dept_id', 'input_type') as $hk) { $post[$hk] = $old_header[$hk]; }
   }
 
   /// Reject unusable naming rules before anything is deleted ///
@@ -103,13 +114,13 @@ if (isset($_POST['action']) && $_POST['action'] == 'update') {
 
           $rules_json = mfn_rules_from_post($files_val, isset($_POST['rules'][$stagekey][$deptid_key]) ? $_POST['rules'][$stagekey][$deptid_key] : array());
           $rules_sql  = $rules_json === null ? 'NULL' : "'" . $db->real_escape_string($rules_json) . "'";
-          $insert_query_mov_files = "INSERT INTO `inw_move_files_dept_wise` (`mf_id`, `stage`, `dept_id`,move_files,move_name_rules,move_folders,cut_move,created_by) VALUES ('" . $post['id'] . "', '" . $stagekey . "', '" . $deptid_key . "', '" . $files_val . "'," . $rules_sql . ",'" . $_POST['folders'][$stagekey][$deptid_key] . "'," . (empty($_POST['cutmove'][$stagekey][$deptid_key]) ? 0 : 1) . ",'" . $_COOKIE['user_id'] . "');";
+          $insert_query_mov_files = "INSERT INTO `inw_move_files_dept_wise` (`mf_id`, `stage`, `dept_id`,move_files,optional_files,move_name_rules,move_folders,cut_move,created_by) VALUES ('" . $post['id'] . "', '" . $stagekey . "', '" . $deptid_key . "', '" . $files_val . "', '" . $db->real_escape_string(mf_clean_optional($files_val, isset($_POST['optional'][$stagekey][$deptid_key]) ? $_POST['optional'][$stagekey][$deptid_key] : '')) . "'," . $rules_sql . ",'" . $_POST['folders'][$stagekey][$deptid_key] . "'," . (empty($_POST['cutmove'][$stagekey][$deptid_key]) ? 0 : 1) . ",'" . $_COOKIE['user_id'] . "');";
           $db->query($insert_query_mov_files) or die($db->error);
       }
   }
 
   //exit;
-  $update_query = "UPDATE inw_move_files SET cust_id ='" . $post['cust_id'] . "',j_id ='".$post['j_id']."',b_id ='".$post['b_id']. "',`dept_id` ='".$post['dept_id']."' WHERE mf_id = '".$post['id']."' ";
+  $update_query = "UPDATE inw_move_files SET cust_id ='" . $post['cust_id'] . "',j_id ='".$post['j_id']."',b_id ='".$post['b_id']. "',`dept_id` ='".$post['dept_id']."',`input_type` ='".$db->real_escape_string($post['input_type'])."' WHERE mf_id = '".$post['id']."' ";
 
   if ($db->query($update_query)) {
       /// Email the change log (text attachment); a mail failure must not block the save ///
@@ -313,6 +324,14 @@ if (isset($_REQUEST['id'])) {
                   <?php } ?>
                 </select>
                 </div>
+                <div class="col-12 col-sm-6 col-lg-4">
+                  <label class="mb-2">Input Type<span style="color: red">*</span></label>
+                  <select class="form-select journal_drop" name="input_type" id="input_type" required>
+                  <?php foreach (mf_input_types($db) as $it) { ?>
+                    <option value="<?php echo htmlspecialchars($it); ?>" <?php if (strcasecmp($it, (string)$app_res['input_type']) == 0) { ?>selected<?php } ?>><?php echo htmlspecialchars($it); ?></option>
+                  <?php } ?>
+                  </select>
+                </div>
                       <!-- </head> -->
      <div class="col-sm-12 mb-3">
      <div class="formcont1heading"> Manage Department and Stage wise files moving</div>
@@ -341,6 +360,9 @@ if (isset($_REQUEST['id'])) {
                         <label class="col-sm-3 control-label no-padding-right"><?php echo $row['dept_name']; ?>:</label>
                         <div class="col-6  col-lg-4">
                             Files<input name="files[<?php echo $id; ?>][<?php echo $row['dept_code']; ?>]" placeholder="Ex: tex|pdf|zip" type="text" class="form-control" style="height: 30px;" value="<?php echo $move_files_folders[$id][$row['dept_code']]['move_files']; ?>">
+                        </div>
+                        <div class="col-6 col-lg-4">
+                            Optional<input name="optional[<?php echo $id; ?>][<?php echo $row['dept_code']; ?>]" placeholder="Ex: pdf|zip (not mandatory)" type="text" class="form-control" style="height: 30px" value="<?php echo htmlspecialchars(isset($move_files_folders[$id][$row['dept_code']]['optional_files']) ? $move_files_folders[$id][$row['dept_code']]['optional_files'] : ''); ?>" title="Moved when present in the source folder; never required">
                         </div>
                         <div class="col-6 col-lg-4">
                             Folder<input name="folders[<?php echo $id; ?>][<?php echo $row['dept_code']; ?>]" id="form-field-icon-1" type="text" class="form-control" style="height: 30px;" value="<?php echo $move_files_folders[$id][$row['dept_code']]['move_folders']; ?>">

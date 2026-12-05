@@ -2,6 +2,8 @@
 <?php require_once __DIR__.'/includes/form_ui.php'; ?>
 <?php include_once "includes/change_log_mail.php";?>
 <?php require_once __DIR__.'/includes/mf_cut.php'; mf_cut_ensure($db); ?>
+<?php require_once __DIR__.'/includes/mf_input_type.php'; mf_input_ensure($db); ?>
+<?php require_once __DIR__.'/includes/mf_optional.php'; mf_optional_ensure($db); ?>
 <?php require_once __DIR__.'/includes/move_naming.php'; ?>
 <?php
 $bs = array('BS' => 'BookServices');
@@ -11,11 +13,12 @@ $is_clone = isset($_REQUEST['clone']);
 $clone_vals = null;
 $mfn_existing = array();
 if ($clone_src) {
-    $clone_vals = array('cust_id' => $clone_src['cust_id'], 'j_id' => $clone_src['j_id'], 'dept_id' => $clone_src['dept_id']);
-    $cl_rows = $db->query("SELECT stage, dept_id, move_files, move_name_rules, move_folders, cut_move FROM inw_move_files_dept_wise WHERE mf_id = ".(int)$clone_src['mf_id']);
+    $clone_vals = array('cust_id' => $clone_src['cust_id'], 'j_id' => $clone_src['j_id'], 'dept_id' => $clone_src['dept_id'], 'input_type' => isset($clone_src['input_type']) ? $clone_src['input_type'] : 'Word');
+    $cl_rows = $db->query("SELECT stage, dept_id, move_files, optional_files, move_name_rules, move_folders, cut_move FROM inw_move_files_dept_wise WHERE mf_id = ".(int)$clone_src['mf_id']);
     while ($cl_rows && ($cl = $cl_rows->fetch_assoc())) {
         $clone_vals['files['.$cl['stage'].']['.$cl['dept_id'].']'] = $cl['move_files'];
         $clone_vals['folders['.$cl['stage'].']['.$cl['dept_id'].']'] = $cl['move_folders'];
+        $clone_vals['optional['.$cl['stage'].']['.$cl['dept_id'].']'] = $cl['optional_files'];
         $clone_vals['cutmove['.$cl['stage'].']['.$cl['dept_id'].']'] = $cl['cut_move'];
         if (!empty($cl['move_name_rules'])) {
             $mfn_existing[$cl['stage']][$cl['dept_id']] = $cl['move_name_rules'];
@@ -40,15 +43,16 @@ exit; */
         echo "<script>alert(" . json_encode("Some file naming rules are not valid:\n" . implode("\n", $bad_rules)) . "); history.back();</script>";
         die();
     }
-    /* one record per customer + journal + department */
+    $post['input_type'] = trim((string)(isset($post['input_type']) ? $post['input_type'] : '')) !== '' ? trim($post['input_type']) : 'Word';
+    /* one record per customer + journal + department + input type */
     $dup_dept = (int)$post['dept_id'];
-    $dup = $db->query("SELECT mf_id FROM inw_move_files WHERE cust_id = '" . $db->real_escape_string($post['cust_id']) . "' AND j_id = '" . $db->real_escape_string($post['j_id']) . "' AND (dept_id = " . $dup_dept . ($dup_dept == 0 ? " OR dept_id IS NULL" : "") . ") LIMIT 1");
+    $dup = $db->query("SELECT mf_id FROM inw_move_files WHERE cust_id = '" . $db->real_escape_string($post['cust_id']) . "' AND j_id = '" . $db->real_escape_string($post['j_id']) . "' AND input_type = '" . $db->real_escape_string($post['input_type']) . "' AND input_type = '" . $db->real_escape_string($post['input_type']) . "' AND (dept_id = " . $dup_dept . ($dup_dept == 0 ? " OR dept_id IS NULL" : "") . ") LIMIT 1");
     if ($dup && $dup->num_rows > 0) {
         $dup_row = $dup->fetch_assoc();
-        echo "<script>alert('A Move Files record already exists for this customer, journal and department (record #" . (int)$dup_row['mf_id'] . "). Please edit that record instead of adding a new one.'); history.back();</script>";
+        echo "<script>alert('A Move Files record already exists for this customer, journal, department and input type (record #" . (int)$dup_row['mf_id'] . "). Please edit that record instead of adding a new one.'); history.back();</script>";
         die();
     }
-     $insert_query = "INSERT INTO `inw_move_files` (`cust_id`, `j_id`,b_id, dept_id,`created_by`, `created_on`) VALUES ('" . $post['cust_id'] . "', '" . $post['j_id'] . "','" . $post['b_id'] . "', '" . $post['dept_id'] . "','" . $_COOKIE['user_id'] . "', NOW());";
+     $insert_query = "INSERT INTO `inw_move_files` (`cust_id`, `j_id`,b_id, dept_id,`input_type`,`created_by`, `created_on`) VALUES ('" . $post['cust_id'] . "', '" . $post['j_id'] . "','" . $post['b_id'] . "', '" . $post['dept_id'] . "','" . $db->real_escape_string($post['input_type']) . "','" . $_COOKIE['user_id'] . "', NOW());";
 
     $db->query($insert_query) or die($db->error);
 
@@ -61,7 +65,7 @@ exit; */
 
              $rules_json = mfn_rules_from_post($files_val, isset($_POST['rules'][$stagekey][$deptid_key]) ? $_POST['rules'][$stagekey][$deptid_key] : array());
              $rules_sql  = $rules_json === null ? 'NULL' : "'" . $db->real_escape_string($rules_json) . "'";
-             $insert_query_mov_files = "INSERT INTO `inw_move_files_dept_wise` (`mf_id`, `stage`, `dept_id`,move_files,move_name_rules,move_folders,cut_move,created_by) VALUES ('" . $mf_id . "', '" . $stagekey . "', '" . $deptid_key . "', '" . $files_val . "'," . $rules_sql . ",'" . $_POST['folders'][$stagekey][$deptid_key] . "'," . (empty($_POST['cutmove'][$stagekey][$deptid_key]) ? 0 : 1) . ",'" . $_COOKIE['user_id'] . "');";
+             $insert_query_mov_files = "INSERT INTO `inw_move_files_dept_wise` (`mf_id`, `stage`, `dept_id`,move_files,optional_files,move_name_rules,move_folders,cut_move,created_by) VALUES ('" . $mf_id . "', '" . $stagekey . "', '" . $deptid_key . "', '" . $files_val . "', '" . $db->real_escape_string(mf_clean_optional($files_val, isset($_POST['optional'][$stagekey][$deptid_key]) ? $_POST['optional'][$stagekey][$deptid_key] : '')) . "'," . $rules_sql . ",'" . $_POST['folders'][$stagekey][$deptid_key] . "'," . (empty($_POST['cutmove'][$stagekey][$deptid_key]) ? 0 : 1) . ",'" . $_COOKIE['user_id'] . "');";
             $db->query($insert_query_mov_files) or die($db->error);
    
   }
@@ -264,6 +268,14 @@ exit; */
                 </select>
                 </div>
               
+                <div class="col-12 col-sm-6 col-lg-4">
+                  <label class="mb-2">Input Type<span style="color: red">*</span></label>
+                  <select class="form-select journal_drop" name="input_type" id="input_type" required>
+                  <?php foreach (mf_input_types($db) as $it) { ?>
+                    <option value="<?php echo htmlspecialchars($it); ?>" <?php if (strcasecmp($it, 'Word') == 0) { ?>selected<?php } ?>><?php echo htmlspecialchars($it); ?></option>
+                  <?php } ?>
+                  </select>
+                </div>
     <!-- </head> -->
      <div class="col-sm-12 mb-3 mt-5">
      <div class="formcont1heading"> Manage Department and Stage wise files moving</div>
@@ -294,6 +306,9 @@ exit; */
                             Files<input name="files[<?php echo $id; ?>][<?php echo $row['dept_code']; ?>]" placeholder="Ex: tex|pdf|zip" type="text" class="form-control" style="height: 30px">
                            
 
+                        </div>
+                        <div class="col-6 col-lg-4">
+                            Optional<input name="optional[<?php echo $id; ?>][<?php echo $row['dept_code']; ?>]" placeholder="Ex: pdf|zip (not mandatory)" type="text" class="form-control" style="height: 30px" title="Moved when present in the source folder; never required">
                         </div>
                         <div class="col-6 col-lg-4">
                             Folder<input name="folders[<?php echo $id; ?>][<?php echo $row['dept_code']; ?>]" id="form-field-icon-1" type="text" class="form-control" style="height: 30px">

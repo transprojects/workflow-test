@@ -32,7 +32,9 @@ $out['_depts'] = $dn;
 $ex = array();
 if ($j_id > 0) {
 	$cust = (int)(isset($_REQUEST['cust_id']) ? $_REQUEST['cust_id'] : 0);
-	$q = $db->query("SELECT mf_id, dept_id FROM inw_move_files WHERE j_id = " . $j_id . ($cust > 0 ? " AND cust_id = '" . $cust . "'" : ""));
+	require_once __DIR__ . '/includes/mf_input_type.php'; mf_input_ensure($db);
+	$it = trim((string)(isset($_REQUEST['input_type']) ? $_REQUEST['input_type'] : ''));
+	$q = $db->query("SELECT mf_id, dept_id FROM inw_move_files WHERE j_id = " . $j_id . ($cust > 0 ? " AND cust_id = '" . $cust . "'" : "") . ($it !== '' ? " AND input_type = '" . $db->real_escape_string($it) . "'" : ""));
 	if ($q) { while ($d = $q->fetch_assoc()) { $ex[(int)$d['dept_id']] = (int)$d['mf_id']; } }
 }
 $out['_existing'] = $ex;

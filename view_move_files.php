@@ -57,6 +57,7 @@ lu_delete($db, 'inw_move_files', 'mf_id', 'File movement config', array(), 'mana
                                                 <th>Customer Name</th>
                                                 <th>Journal Name</th>
 												<th>Department Name</th>
+					<th>Input Type</th>
 												 <th> <i class="ace-icon fa fa-clock-o bigger-110 hidden-480"></i>  Created On</th>
                      						    <th>Action</th>
 											</tr>
@@ -127,7 +128,8 @@ lu_delete($db, 'inw_move_files', 'mf_id', 'File movement config', array(), 'mana
 					{ "data": "1" },
 					{ "data": "2" },
 					{ "data": "3" },
-					{ "data": "4" }
+					{ "data": "4" },
+					{ "data": "5" }
 				],
         "initComplete": function(settings, json) {
         // Hide the loader once the DataTable is initialized
@@ -137,7 +139,7 @@ lu_delete($db, 'inw_move_files', 'mf_id', 'File movement config', array(), 'mana
 					 "<'row'<'col-sm-12'tr>>" +
 					 "<'row'<'col-sm-4'l><'col-sm-4 text-center'i><'col-sm-4'p>>",
 				 "columnDefs": [
-					{ "orderable": false, "targets": 4 }
+					{ "orderable": false, "targets": [3, 5] }
 					//{ "orderable": false, "targets": 9 }
 				],
 				dom: 'Blfr<"table-wrapper"t>ip',

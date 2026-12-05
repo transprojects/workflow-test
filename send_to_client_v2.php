@@ -80,6 +80,7 @@ function sc_file_info_one($dir, $n, $hash = false) {
 /* Move Files configuration into the department the article is in now: ext => [source depts], plus what the folder holds */
 require_once __DIR__ . '/includes/move_naming.php';
 function sc_move_config($db, $a, $dir) {
+	require_once __DIR__ . '/includes/mf_input_type.php'; require_once __DIR__ . '/includes/mf_optional.php'; mf_optional_ensure($db);
 	$exts = array();
 	$stage = preg_replace('/[0-9]+/', '', $a['stage']);
 	$wf = null;
@@ -87,16 +88,18 @@ function sc_move_config($db, $a, $dir) {
 		$r = $db->query("SELECT wf_code FROM adm_workflow_master WHERE wf_id = " . (int)$a['wf_id']);
 		if ($r && ($w = $r->fetch_assoc())) { $wf = array_map('intval', explode(',', $w['wf_code'])); }
 	}
-	$r = $db->query("SELECT f.dept_id AS src_id, m.dept_name AS src_name, d.move_files, d.move_name_rules FROM inw_move_files f
+	$r = $db->query("SELECT f.dept_id AS src_id, m.dept_name AS src_name, d.move_files, d.optional_files, d.move_name_rules FROM inw_move_files f
 		JOIN inw_move_files_dept_wise d ON d.mf_id = f.mf_id
 		LEFT JOIN adm_dept_master m ON m.dept_code = f.dept_id
-		WHERE f.cust_id = " . (int)$a['cust_id'] . " AND f.j_id = " . (int)$a['j_id'] . "
-		AND d.dept_id = " . (int)$a['department_id'] . " AND d.stage = '" . $db->real_escape_string($stage) . "' AND d.move_files <> ''");
-	$configured = false; $lists = array();
+		WHERE f.cust_id = " . (int)$a['cust_id'] . " AND f.j_id = " . (int)$a['j_id'] . "" . mf_input_cond($db, $a['cust_id'], $a['j_id'], $a['id'], 'f.') . "
+		AND d.dept_id = " . (int)$a['department_id'] . " AND d.stage = '" . $db->real_escape_string($stage) . "' AND (d.move_files <> '' OR d.optional_files <> '')");
+	$configured = false; $lists = array(); $req = array();
 	while ($r && ($row = $r->fetch_assoc())) {
 		if ((int)$row['src_id'] === (int)$a['department_id']) { continue; }
 		if ($wf !== null && !in_array((int)$row['src_id'], $wf, true)) { continue; }
 		$configured = true;
+		foreach (mfn_ext_list($row['move_files']) as $e) { $req[$e] = true; }
+		$row['move_files'] = mf_merge_files($row['move_files'], $row['optional_files']);
 		mfn_add_to_lists($lists, $row['move_files'], $row['move_name_rules']);   /* naming rule of each source row, per extension */
 		foreach (explode('|', $row['move_files']) as $e) {
 			$e = strtolower(trim($e, " .\t"));
@@ -111,7 +114,7 @@ function sc_move_config($db, $a, $dir) {
 			if (isset($exts[$x]) && mfn_any_allowed($f->getFilename(), $lists, $a['pub_id'])) { $have[$x][] = $f->getFilename(); } else { $other[] = $f->getFilename(); }
 		}
 	}
-	return array('configured' => $configured, 'exts' => $exts, 'have' => $have, 'other' => $other, 'lists' => $lists);
+	return array('configured' => $configured, 'exts' => $exts, 'have' => $have, 'other' => $other, 'lists' => $lists, 'req' => $req);
 }
 
 /* ---------- dispatch report e-mail: one mail per dispatch from the new page (who, what, to whom, which files and what is inside them, how it ended) ---------- */
@@ -178,8 +181,8 @@ function sc_dispatch_report($db, $row, $a, $dir) {
 	$mf = sc_move_config($db, $a, $dir);
 	if ($mf['configured']) {
 		foreach ($mf['exts'] as $x => $from) {
-			$found = !empty($mf['have'][$x]);
-			$cfg_html .= '<div>' . ($found ? '<strong style="color:#2e8b57;">&#10003;</strong>' : '<strong style="color:#c0392b;">&#10007;</strong>') . ' <strong>.' . sc_h($x) . '</strong> <span style="color:#5b6b7b;">(from ' . sc_h(implode(', ', array_keys($from))) . ')</span> &mdash; '
+			$found = !empty($mf['have'][$x]); $opt = empty($mf['req'][$x]);
+			$cfg_html .= '<div>' . ($found ? '<strong style="color:#2e8b57;">&#10003;</strong>' : ($opt ? '<strong style="color:#8a97a6;">&ndash;</strong>' : '<strong style="color:#c0392b;">&#10007;</strong>')) . ' <strong>.' . sc_h($x) . '</strong> <span style="color:#5b6b7b;">(from ' . sc_h(implode(', ', array_keys($from))) . ')</span> &mdash; '
 				. ($found ? sc_h(implode(', ', $mf['have'][$x])) : '<span style="color:#c0392b;">not in the folder</span>') . '</div>';
 		}
 	}
@@ -2250,13 +2253,13 @@ Note:- Add the Email IDs with comma separated. </div>
 				<?php if (!$mf_configured) { ?>
 					<div class="text-muted"><i class="fa fa-info-circle"></i> No Move Files configuration found for this customer / journal / stage into <?php echo htmlspecialchars($pdept_res['dept_name']); ?>.</div>
 				<?php } else { ?>
-					<?php foreach ($mf_exts as $mf_x => $mf_from) { $mf_ok = !empty($mf_have[$mf_x]); ?>
+					<?php foreach ($mf_exts as $mf_x => $mf_from) { $mf_ok = !empty($mf_have[$mf_x]); $mf_opt = empty($mf['req'][$mf_x]); ?>
 					<div style="margin-bottom:4px">
-						<?php if ($mf_ok) { ?><i class="fa fa-check-circle" style="color:#2e8b57"></i><?php } else { ?><i class="fa fa-times-circle" style="color:#c0392b"></i><?php } ?>
+						<?php if ($mf_ok) { ?><i class="fa fa-check-circle" style="color:#2e8b57"></i><?php } elseif ($mf_opt) { ?><i class="fa fa-minus-circle" style="color:#8a97a6"></i><?php } else { ?><i class="fa fa-times-circle" style="color:#c0392b"></i><?php } ?>
 						<b>.<?php echo htmlspecialchars($mf_x); ?></b>
-						<span class="text-muted">(from <?php echo htmlspecialchars(implode(', ', array_keys($mf_from))); ?>)</span>
+						<span class="text-muted">(<?php echo $mf_opt ? 'optional, ' : ''; ?>from <?php echo htmlspecialchars(implode(', ', array_keys($mf_from))); ?>)</span>
 						<?php if ($mf_ok) { echo ' - ' . htmlspecialchars(implode(', ', $mf_have[$mf_x])); } else { ?>
-							<span style="color:#c0392b"> - not found in the <?php echo htmlspecialchars($pdept_res['dept_name']); ?> folder<?php $mf_pats = array_filter(isset($mf['lists'][$mf_x]) ? $mf['lists'][$mf_x] : array()); if ($mf_pats) { echo ' (name must match: ' . htmlspecialchars(implode(' / ', $mf_pats)) . ')'; } ?></span>
+							<span style="color:<?php echo $mf_opt ? '#8a97a6' : '#c0392b'; ?>"> - <?php echo $mf_opt ? 'not present (optional)' : 'not found'; ?> in the <?php echo htmlspecialchars($pdept_res['dept_name']); ?> folder<?php $mf_pats = array_filter(isset($mf['lists'][$mf_x]) ? $mf['lists'][$mf_x] : array()); if ($mf_pats) { echo ' (name must match: ' . htmlspecialchars(implode(' / ', $mf_pats)) . ')'; } ?></span>
 						<?php } ?>
 					</div>
 					<?php } ?>

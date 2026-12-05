@@ -3,7 +3,7 @@
 /* tidy table-like layout for the department rows (Add / Edit Move Files) */
 #accordion .panel-body{padding:4px 2px 10px;}
 #accordion .panel-body > .col-lg-12{max-width:100%;}
-#accordion .mf-head,#accordion .d-md-flex.mf-row:not(.mf-hidden){display:grid !important;grid-template-columns:190px minmax(0,1fr) minmax(0,1fr) 110px;gap:12px;align-items:center;margin-bottom:0 !important;padding:7px 10px;border-bottom:1px solid #eef1f5;}
+#accordion .mf-head,#accordion .d-md-flex.mf-row:not(.mf-hidden){display:grid !important;grid-template-columns:190px minmax(0,1fr) minmax(0,.8fr) minmax(0,1fr) 110px;gap:12px;align-items:center;margin-bottom:0 !important;padding:7px 10px;border-bottom:1px solid #eef1f5;}
 #accordion .mf-head{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#6b7785;border-bottom:2px solid #dfe5ec;padding-bottom:9px;}
 #accordion .d-md-flex.mf-row:hover{background:#f7f9fc;}
 #accordion .d-md-flex.mf-row > label{width:auto !important;max-width:none;margin:0;font-size:13px !important;font-weight:600;color:#1f2d3d;text-transform:none !important;}
@@ -121,11 +121,11 @@
   function lockHeader() {
     if (!$('input[name="action"][value="update"]').length || $('.mf-locknote').length) { return; }
     /* not "disabled" (the page's Required n/2 counter and the post both rely on them): just not changeable */
-    $('#cust_id, #j_id, #dept_id').each(function () {
+    $('#cust_id, #j_id, #dept_id, #input_type').each(function () {
       $(this).attr({ tabindex: '-1', 'aria-readonly': 'true' }).css({ background: '#eef1f5', cursor: 'not-allowed', pointerEvents: 'none' })
         .on('mousedown keydown focus', function (e) { e.preventDefault(); this.blur(); });
     });
-    $('<div class="mf-locknote col-12">Customer, journal and department identify this record and cannot be changed here. To set up a different combination, add a new Move Files record.</div>').insertAfter($('#dept_id').closest('[class*="col-"]'));
+    $('<div class="mf-locknote col-12">Customer, journal, department and input type identify this record and cannot be changed here. To set up a different combination, add a new Move Files record.</div>').insertAfter($('#dept_id').closest('[class*="col-"]'));
   }
   /* ---- Add page: grey out departments that already have a record for the chosen customer + journal ---- */
   function markExisting() {
@@ -143,7 +143,7 @@
     var chips = [];
     $.each(ex, function (code, mf) { chips.push('<a class="mf-chip-ex" href="edit-move-files/' + mf + '" title="Open this record">' + esc(dn[code] || ('Dept ' + code)) + '</a>'); });
     if (chips.length) {
-      $('<div class="mf-existing col-12"><b>' + chips.length + ' department' + (chips.length === 1 ? '' : 's') + ' already set up for this journal</b> - choose a different department, or open the record to edit it:<div class="mf-chips">' + chips.join('') + '</div></div>')
+      $('<div class="mf-existing col-12"><b>' + chips.length + ' department' + (chips.length === 1 ? '' : 's') + ' already set up for this journal and input type</b> - choose a different department, or open the record to edit it:<div class="mf-chips">' + chips.join('') + '</div></div>')
         .insertAfter($('#dept_id').closest('[class*="col-"]'));
     }
   }
@@ -166,7 +166,7 @@
     });
     $.each(rows, function (stage, list) {
       var $panel = list[0].closest('.panel-body'), $bar = $panel.find('.mf-toggle-bar');
-      if (!$panel.find('.mf-head').length) { $panel.find('.col-lg-12').first().prepend('<div class="mf-head"><span>Department</span><span>Files to move (e.g. tex|pdf|zip)</span><span>Folder</span><span>Cut</span></div>'); }
+      if (!$panel.find('.mf-head').length) { $panel.find('.col-lg-12').first().prepend('<div class="mf-head"><span>Department</span><span>Files to move (e.g. tex|pdf|zip)</span><span>Optional files</span><span>Folder</span><span>Cut</span></div>'); }
       $.each(list, function (i, $r) { $r.addClass('mf-row').toggleClass('mf-filled', $r.find('input[type=text]').filter(function () { return $.trim(this.value) !== ''; }).length > 0); });
       var allowed = map[stage];
       if (!allowed || !allowed.length) {
@@ -213,11 +213,11 @@
   function load() {
     var j = $('#j_id').val();
     if (!j) { map = {}; apply(); applySelf(); markExisting(); applyNext(); return; }
-    $.getJSON(<?php echo json_encode(rtrim(str_replace(chr(92), '/', dirname($_SERVER['SCRIPT_NAME'])), '/') . '/get_move_stage_depts.php'); ?>, { j_id: j, cust_id: $('#cust_id').val() }, function (d) { map = d || {}; apply(); applySelf(); markExisting(); applyNext(); }).fail(function () { map = {}; apply(); applySelf(); });
+    $.getJSON(<?php echo json_encode(rtrim(str_replace(chr(92), '/', dirname($_SERVER['SCRIPT_NAME'])), '/') . '/get_move_stage_depts.php'); ?>, { j_id: j, cust_id: $('#cust_id').val(), input_type: $('#input_type').val() || '' }, function (d) { map = d || {}; apply(); applySelf(); markExisting(); applyNext(); }).fail(function () { map = {}; apply(); applySelf(); });
   }
   $(function () { fitAccordion(); buildTabs(); lockHeader(); $('#dept_id').on('change', function () { apply(); applySelf(); applyNext(); }); setTimeout(load, 300);
     /* the department dropdown can be filled after the page script ran (no change event): follow its value so the source row / next department stay right */
     var lastSrc; setInterval(function () { var v = $('#dept_id').val(); if (v !== lastSrc) { lastSrc = v; applySelf(); applyNext(); } }, 400);
-    $('#j_id').on('change', function () { setTimeout(load, 300); }); });
+    $('#j_id').on('change', function () { setTimeout(load, 300); }); $('#input_type').on('change', function () { load(); }); });
 })(window.jQuery);
 </script>

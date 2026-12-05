@@ -1312,7 +1312,7 @@ window.location.href = '".$_COOKIE['set_url']."/allocatedarticles';
 				
 	
 	
-		$fe_query = "SELECT mf_id FROM `inw_move_files` WHERE cust_id = '".$artilce_info['cust_id']."' AND j_id = '".$artilce_info['j_id']."' AND dept_id = '".$post['department_id']."';";
+		require_once __DIR__.'/includes/mf_input_type.php'; require_once __DIR__.'/includes/mf_optional.php'; mf_optional_ensure($db); $fe_query = "SELECT mf_id FROM `inw_move_files` WHERE cust_id = '".$artilce_info['cust_id']."' AND j_id = '".$artilce_info['j_id']."' AND dept_id = '".$post['department_id']."'".mf_input_cond($db, $artilce_info['cust_id'], $artilce_info['j_id'], isset($post['id']) ? $post['id'] : 0).";";
 		$fe_result = $db->query($fe_query) or ($db->error);
 		$fe_info = $fe_result->fetch_assoc();
 	
@@ -1322,11 +1322,12 @@ window.location.href = '".$_COOKIE['set_url']."/allocatedarticles';
 		$cur_stage = preg_replace('/[0-9]+/', '', $post['stage']);
 		fml_ctx($db, array('inw_id' => (int)$post['id'], 'pub_id' => $post['pub_id'], 'cust_id' => (int)$artilce_info['cust_id'], 'stage' => $post['stage'], 'from_dept' => $post['dept_name'], 'to_dept' => '', 'src' => $src, 'counts' => array()));
 		if (!$fe_info || empty($fe_info['mf_id'])) { fml_add('NOTE', 'SKIPPED', '', $src, '', 'No file movement is configured for this customer / journal / department, so no files were copied to the next department.'); }
-		$fef_query = "SELECT move_files,move_name_rules,move_folders,dept_id FROM `inw_move_files_dept_wise` WHERE mf_id = '".$fe_info['mf_id']."' AND stage = '".$cur_stage."';";
+		$fef_query = "SELECT move_files,optional_files,move_name_rules,move_folders,dept_id FROM `inw_move_files_dept_wise` WHERE mf_id = '".$fe_info['mf_id']."' AND stage = '".$cur_stage."';";
 		$fef_result = $db->query($fef_query) or ($db->error);
 		if ($fe_info && !empty($fe_info['mf_id']) && $fef_result && $fef_result->num_rows == 0) { fml_add('NOTE', 'SKIPPED', '', $src, '', 'A file movement exists for this customer / journal / department, but it has no destination for stage ' . $cur_stage . ', so no files were copied to the next department.'); }
 		while($fef_info = $fef_result->fetch_assoc())
 		{
+			$fef_info['move_files'] = mf_merge_files($fef_info['move_files'], $fef_info['optional_files']);   /* required + optional files are all copied */
 			/// Create the dept destination folder /////
 			$dept_result = $db->query("SELECT dept_name FROM adm_dept_master WHERE dept_code = ".$fef_info['dept_id'].";");
 			$dept_name = $dept_result->fetch_assoc();

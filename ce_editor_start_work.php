@@ -851,7 +851,7 @@ $insert=mysqli_query($db,"insert into tbl_query_client(`jid`,`cust_id`,`aid`,`fr
 
 ///// Get the Accept files from New Configuration based on Customer/Journal/Dept/Stage//////
 
- $fe_query = "SELECT mf_id FROM `inw_move_files` WHERE cust_id = '".$artilce_info['cust_id']."' AND j_id = '".$artilce_info['j_id']."' AND dept_id = '".$post['department_id']."';";
+ require_once __DIR__.'/includes/mf_input_type.php'; require_once __DIR__.'/includes/mf_optional.php'; mf_optional_ensure($db); $fe_query = "SELECT mf_id FROM `inw_move_files` WHERE cust_id = '".$artilce_info['cust_id']."' AND j_id = '".$artilce_info['j_id']."' AND dept_id = '".$post['department_id']."'".mf_input_cond($db, $artilce_info['cust_id'], $artilce_info['j_id'], isset($post['id']) ? $post['id'] : 0).";";
 $fe_result = $db->query($fe_query) or ($db->error);
 $fe_info = $fe_result->fetch_assoc();
 
@@ -859,10 +859,11 @@ $fe_info = $fe_result->fetch_assoc();
 
 //// According to New configuration we are moving the files /////
 $cur_stage = preg_replace('/[0-9]+/', '', $post['stage']);
- $fef_query = "SELECT move_files,move_name_rules,move_folders,dept_id FROM `inw_move_files_dept_wise` WHERE mf_id = '".$fe_info['mf_id']."' AND stage = '".$cur_stage."';";
+ $fef_query = "SELECT move_files,optional_files,move_name_rules,move_folders,dept_id FROM `inw_move_files_dept_wise` WHERE mf_id = '".$fe_info['mf_id']."' AND stage = '".$cur_stage."';";
 $fef_result = $db->query($fef_query) or ($db->error);
 while($fef_info = $fef_result->fetch_assoc())
 {
+	$fef_info['move_files'] = mf_merge_files($fef_info['move_files'], $fef_info['optional_files']);   /* required + optional files are all copied */
 	/// Create the dept destination folder /////
 	$dept_result = $db->query("SELECT dept_name FROM adm_dept_master WHERE dept_code = ".$fef_info['dept_id'].";");
 	$dept_name = $dept_result->fetch_assoc();

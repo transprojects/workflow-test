@@ -75,7 +75,7 @@ function sw_scan($dir, $exts, $rules = array(), $pub_id = '')
 function sw_has_file($dir, $exts, $rules = array(), $pub_id = '') { $r = sw_scan($dir, $exts, $rules, $pub_id); return $r['found']; }
 
 /* returns array('problems' => [text...], 'checked' => [[dest, exts, found]...]) */
-function sw_required_files($db, $cust_id, $j_id, $dept_id, $stage, $pub_id, $work_dir, $volume_folder, $dept_name, $J_name, $wf_id = 0)
+function sw_required_files($db, $cust_id, $j_id, $dept_id, $stage, $pub_id, $work_dir, $volume_folder, $dept_name, $J_name, $wf_id = 0, $inw_id = 0)
 {
 	$none = array('problems' => array(), 'checked' => array());
 	$cust_id = (int)$cust_id; $j_id = (int)$j_id; $dept_id = (int)$dept_id;
@@ -86,7 +86,7 @@ function sw_required_files($db, $cust_id, $j_id, $dept_id, $stage, $pub_id, $wor
 	else { $will_move = ($stage != 'FP' && $dept_name != 'PRQC') || ($stage_norm != 'REV' && $dept_name != 'XML') || ($stage != 'REV2' && $dept_name != 'ePub'); }
 	if (!$will_move) { return $none; }
 
-	$r  = $db->query("SELECT mf_id FROM `inw_move_files` WHERE cust_id = ".$cust_id." AND j_id = ".$j_id." AND dept_id = ".$dept_id);
+	require_once __DIR__.'/mf_optional.php'; mf_optional_ensure($db); require_once __DIR__.'/mf_input_type.php'; $r  = $db->query("SELECT mf_id FROM `inw_move_files` WHERE cust_id = ".$cust_id." AND j_id = ".$j_id." AND dept_id = ".$dept_id.mf_input_cond($db, $cust_id, $j_id, $inw_id));
 	$fe = $r ? $r->fetch_assoc() : null;
 	$stage_key = preg_replace('/[0-9]+/', '', $stage);                /* the stage as Move Files keys it (JSTAGE1 -> JSTAGE) */
 	/* mf_id 0 = nothing set up for this journal + department (the banner offers "Add"); > 0 = set up, but not for this stage ("Edit") */
@@ -112,7 +112,7 @@ function sw_required_files($db, $cust_id, $j_id, $dept_id, $stage, $pub_id, $wor
 	$cur  = preg_replace('/[0-9]+/', '', $stage);
 	$r    = $db->query("SELECT d.move_files, d.move_name_rules, d.dept_id, m.dept_name FROM `inw_move_files_dept_wise` d
 	                    LEFT JOIN adm_dept_master m ON m.dept_code = d.dept_id
-	                    WHERE d.mf_id = ".(int)$fe['mf_id']." AND d.stage = '".$db->real_escape_string($cur)."' AND d.move_files <> ''");
+	                    WHERE d.mf_id = ".(int)$fe['mf_id']." AND d.stage = '".$db->real_escape_string($cur)."' AND (d.move_files <> '' OR d.optional_files <> '')");
 	$src  = $work_dir.$volume_folder."/".$pub_id."/".$stage."/".$dept_name."/";
 	$out  = $none;
 	$seen = array();
@@ -167,7 +167,7 @@ function vp_files_for_article($db, $a)
 	$work_dir = $a['work_dir'];
 	if (defined('WF_DIR') && $cc['cust_name'] !== '' && $jj['j_code'] !== '') { $work_dir = WF_DIR . "/production/JOURNALS/" . $cc['cust_name'] . "/" . $jj['j_code'] . "/"; }
 	$res = sw_required_files($db, $a['cust_id'], $a['j_id'], $a['department_id'], $a['stage'], $a['pub_id'],
-	                         $work_dir, $a['volume_folder'], $dd['dept_name'], $jj['j_code'], $a['wf_id']);
+	                         $work_dir, $a['volume_folder'], $dd['dept_name'], $jj['j_code'], $a['wf_id'], $a['id']);
 	/* what has been uploaded so far (newest first) */
 	$src = $work_dir . $a['volume_folder'] . "/" . $a['pub_id'] . "/" . $a['stage'] . "/" . $dd['dept_name'] . "/";
 	foreach (sw_path_candidates($src) as $cand) { if (@is_dir($cand)) { $src = $cand; break; } }
