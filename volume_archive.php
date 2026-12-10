@@ -78,7 +78,7 @@ header("location:volume_call.php");
       echo '<div class="alert alert-success"><button type="button" class="close" aria-label="Close">&times;</button>'. htmlspecialchars($_REQUEST['msg']) .'</div>';
     } ?>
 
-    <?php if($_COOKIE['user_level']==1 || $_COOKIE['department_id'] == 16) { ?>
+    <?php if($_COOKIE['user_level']==1 || $_COOKIE['user_level']==17 || $_COOKIE['department_id'] == 16) { ?>
     <div class="af-page"><div class="af-wrap">
       <form action="volume_archive.php" enctype="multipart/form-data" id="validation-form" method="post" autocomplete="off" class="formouter">
         <div class="va-step"><b>1</b> Select the customer and journal to archive</div>
