@@ -167,7 +167,7 @@ if($_POST['from_dt']!='' && $_POST['to_dt']){
                   <?php
 				  if(isset($_REQUEST['getaction']))
 				  {
-						if($_COOKIE['user_level'] != 1) 
+						if(!in_array($_COOKIE['user_level'], array('1','17'))) // role 17 sees all, as on Volume Archive
 						{		  
 							if($_COOKIE['department_id'] == 16)
 							{
