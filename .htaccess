@@ -219,6 +219,8 @@ RewriteRule ^forcestartworknewfinal/([^/]+)/([^/]+)$ workstatus/index.php?aid=$1
 RewriteRule ^graphicstartwork/([^/]+)/([^/]+)$ graphic_start_work_new.php?id=$1&tid=$2 [NC,L]
 RewriteRule ^sendmailclient/([^/]*)$ sendmail_client.php?id=$1 [NC,L]
 RewriteRule ^jobcard/([^/]*)$ jobcard.php?id=$1 [NC,L]
+RewriteRule ^jobcard-archive/([^/]*)$ jobcard.php?id=$1&archive=1 [NC,L]
+RewriteRule ^archivelist$ archive-list.php [NC,L]
 RewriteRule ^uploadfiles/([^/]*)$ upload_process.php?id=$1 [NC,L]
 RewriteRule ^sendtoclient/([^/]*)$ send_to_client.php?id=$1 [NC,L]
 RewriteRule ^sendtoclientv2/([^/]*)$ send_to_client_v2.php?id=$1 [NC,L]
