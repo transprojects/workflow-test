@@ -122,29 +122,44 @@ function dateDiffInDays($date1, $date2)
  * Loaders
  * ------------------------------------------------------------------------- */
 
+/* Rows of one job card table, keyed by $pk. {DB} in $sql is the database prefix.
+ * Archive mode (jobcard-archive/ID): read workflow_archive first, then add the rows that exist only in the live
+ * database - an archived article's data is not always all in the archive (inw_issue_corrections is never copied
+ * there; some transactions, revisions and dispatches stayed live). Same primary key = same row; the archive copy wins. */
+function jc_rows($db, $sql, $pk)
+{
+	global $JC_ARCHIVE;
+	$out = array();
+	foreach (($JC_ARCHIVE ? array('workflow_archive.', '') : array('')) as $prefix) {
+		$r = $db->query(str_replace('{DB}', $prefix, $sql));
+		while ($r && ($d = $r->fetch_assoc())) { if (!isset($out[$d[$pk]])) { $out[$d[$pk]] = $d; } }
+	}
+	return $out;
+}
+
 /* Cheap part: everything the page shell needs. */
 function jc_load_article($db, $job_id)
 {
-	global $app_res, $customer_info, $journal_info, $REVS, $CORRS, $DRAFTS, $JC_DB;
+	global $app_res, $customer_info, $journal_info, $REVS, $CORRS, $DRAFTS;
 	$app_res = null; $customer_info = array('cust_name' => ''); $journal_info = array('j_name' => '', 'j_code' => '');
 	$REVS = array(); $CORRS = array(); $DRAFTS = array();
 	if ($job_id <= 0) { return false; }
 
-	$r = $db->query("SELECT * FROM ".$JC_DB."inw_inward_dtl WHERE id = ".$job_id);
-	if (!$r || $r->num_rows == 0) { return false; }
-	$app_res = $r->fetch_assoc();
+	$rows = jc_rows($db, "SELECT * FROM {DB}inw_inward_dtl WHERE id = ".$job_id, 'id');
+	if (!$rows) { return false; }
+	$app_res = reset($rows);
 
 	$r = $db->query("SELECT cust_name, cust_id, id FROM `adm_customer_master` WHERE id = ".(int)$app_res['cust_id']);
 	if ($r && ($x = $r->fetch_assoc())) { $customer_info = $x; }
 	$r = $db->query("SELECT `j_id`, `j_name`, j_code FROM `adm_journals` WHERE j_id = ".(int)$app_res['j_id']);
 	if ($r && ($x = $r->fetch_assoc())) { $journal_info = $x; }
 
-	$r = $db->query("SELECT * FROM ".$JC_DB."`inw_revisions_dtl` WHERE inw_id = ".$job_id." ORDER BY `r_id` ASC");
-	while ($d = $r->fetch_assoc()) { $REVS[$d['r_id']] = $d; }
+	$REVS = jc_rows($db, "SELECT * FROM {DB}`inw_revisions_dtl` WHERE inw_id = ".$job_id, 'r_id');
+	ksort($REVS);
 
 	if ((int)$app_res['v_issue_id'] > 0) {
-		$r = $db->query("SELECT * FROM ".$JC_DB."`inw_issue_corrections` WHERE vi_id = ".(int)$app_res['v_issue_id']." ORDER BY `ic_id` ASC");
-		while ($d = $r->fetch_assoc()) { $CORRS[$d['ic_id']] = $d; }
+		$CORRS = jc_rows($db, "SELECT * FROM {DB}`inw_issue_corrections` WHERE vi_id = ".(int)$app_res['v_issue_id'], 'ic_id');
+		ksort($CORRS);
 	}
 
 	/* issue draft rounds (DRAFT1, DRAFT2 ...) booked from issue_draft_rebook.php; the table exists once the first round has been booked */
@@ -165,7 +180,7 @@ function jc_load_article($db, $job_id)
 /* Heavy part: transactions, dispatch history, users, departments. */
 function jc_load_details($db, $job_id)
 {
-	global $app_res, $REVS, $DRAFTS, $DEPT_MAP, $TX_BY_STAGE, $DISP_BY_STAGE, $USER_MAP, $EDIT_BY_TX, $EDIT_LIST, $ASSIGN_LIST, $JC_DB;
+	global $app_res, $REVS, $DRAFTS, $DEPT_MAP, $TX_BY_STAGE, $DISP_BY_STAGE, $USER_MAP, $EDIT_BY_TX, $EDIT_LIST, $ASSIGN_LIST;
 	$DEPT_MAP = array(); $TX_BY_STAGE = array(); $DISP_BY_STAGE = array(); $USER_MAP = array(); $EDIT_BY_TX = array(); $EDIT_LIST = array(); $ASSIGN_LIST = array();
 	/* what each Edit Article save changed (edit_log_lib.php); the table exists once the first edit has been saved */
 	$chk = $db->query("SHOW TABLES LIKE 'article_edit_log'");
@@ -178,19 +193,20 @@ function jc_load_details($db, $job_id)
 	$r = $db->query("SELECT dept_code, dept_name FROM adm_dept_master");
 	while ($d = $r->fetch_assoc()) { $DEPT_MAP[(int)$d['dept_code']] = $d['dept_name']; }
 
-	$r = $db->query("SELECT t.*, u.id AS u_ok, u.user_name, u.full_name, dm.dept_code AS dm_ok, dm.dept_name
-	                 FROM ".$JC_DB."inw_transactions AS t
+	$txs = jc_rows($db, "SELECT t.*, u.id AS u_ok, u.user_name, u.full_name, dm.dept_code AS dm_ok, dm.dept_name
+	                 FROM {DB}inw_transactions AS t
 	                 LEFT JOIN users AS u ON t.process_user = u.id
 	                 LEFT JOIN adm_dept_master AS dm ON t.dept = dm.dept_code
-	                 WHERE t.project_id = ".$job_id."
-	                 ORDER BY t.created_dt ASC, t.id ASC");
-	while ($t = $r->fetch_assoc()) {
+	                 WHERE t.project_id = ".$job_id, 'id');
+	uasort($txs, function ($a, $b) { $c = strcmp((string)$a['created_dt'], (string)$b['created_dt']); return $c !== 0 ? $c : (int)$a['id'] - (int)$b['id']; });
+	foreach ($txs as $t) {
 		$TX_BY_STAGE[tvl_stage_key($t['stage'])][] = $t;
 		$user_ids[(int)$t['process_user']] = true;
 	}
 
-	$r = $db->query("SELECT * FROM ".$JC_DB."inw_dispatch_history WHERE a_id = ".$job_id);
-	while ($d = $r->fetch_assoc()) {
+	$disp = jc_rows($db, "SELECT * FROM {DB}inw_dispatch_history WHERE a_id = ".$job_id, 'idh_id');
+	ksort($disp);
+	foreach ($disp as $d) {
 		$k = tvl_stage_key($d['stage']);
 		$DISP_BY_STAGE[$k]['rows'] = isset($DISP_BY_STAGE[$k]['rows']) ? $DISP_BY_STAGE[$k]['rows'] + 1 : 1;
 		if (!isset($DISP_BY_STAGE[$k]['first'])) { $DISP_BY_STAGE[$k]['first'] = $d; }
@@ -559,8 +575,7 @@ function jc_render_draft($d)
  * ------------------------------------------------------------------------- */
 $job_id = isset($_REQUEST['id']) ? (int)$_REQUEST['id'] : 0;
 /* jobcard-archive/ID (archive=1): the article and its revisions, corrections, transactions and dispatches come from the archive database */
-$JC_ARCHIVE = !empty($_REQUEST['archive']);
-$JC_DB      = $JC_ARCHIVE ? 'workflow_archive.' : '';
+$JC_ARCHIVE = !empty($_REQUEST['archive']);   // jc_rows() then reads the archive database first, live second
 $found  = jc_load_article($db, $job_id);
 
 /* ---- ajax: one tab ---- */
