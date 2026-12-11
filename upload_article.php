@@ -19,7 +19,11 @@ setcookie("stage", "", time() - 3600, "/");
 =============================== */
 $j_id              = (int)$_POST['j_id'];
 $article_id        = trim($_POST['pub_id']);
-$group_folder_name = $_POST['group_folder_name'] ?? '0';
+/* group folder is stored as "/NAME" (it is appended straight to VOLUME_FOLDER_NAME): add the missing "/" so the
+   article goes to Vol00000/NAME/ and not a new "Vol00000NAME" folder; no folder = '' */
+$group_folder_name = trim((string)($_POST['group_folder_name'] ?? ''));
+if ($group_folder_name === '0') { $group_folder_name = ''; }
+if ($group_folder_name !== '' && $group_folder_name[0] !== '/') { $group_folder_name = '/'.$group_folder_name; }
 $stage             = $_POST['stage'];
 
 /* journal code inside the Article ID (CUSTOMER_JCODE_NUMBER) must match the chosen journal */
@@ -159,13 +163,13 @@ if ($article_count[0]['count'] == 0) {
         =============================== */
         $db->query("
             INSERT INTO inw_inward_dtl (
-                cust_id, j_id, issueorgroup_folder, pub_id, article_title,
+                cust_id, j_id, issueorgroup_folder, pub_id, job_id, article_title,
                 recv_dt, due_dt, test_article, highpriority, is_conversion,
                 manuscript_count, fig, tab, stage, wf_id, inw_type, complexity,
                 corresponding_author, corresponding_mail, location_id, doi,
                 pub_dt, accpt_dt, instructions, notes, status
             ) VALUES (
-                '$cust_id', '$j_id', '$group_folder_name', '$article_id', '$title',
+                '$cust_id', '$j_id', '$group_folder_name', '$article_id', '$article_id', '$title',   /* Job ID = Article ID at booking */
                 '$recv_dt', '$due_date', '$test_article', '$highpriority', '$is_conversion',
                 '{$_POST['manuscript_count']}', '{$_POST['fig']}', '{$_POST['tab']}',
                 '$stage', '$wf_id', '{$_POST['inw_type']}', '{$_POST['complexity']}',

@@ -684,9 +684,10 @@ function populateSelecte(elementId, data) {
         function populateSelecte_gf(elementId, data) {
             var selectElement = $("#" + elementId);
             selectElement.empty();
+            selectElement.append($("<option>").text("Select Group Folder").val(""));   /* no folder unless one is picked */
 
             $.each(data, function(index, item) {
-                selectElement.append($("<option>").text(item.folder_name).val(item.folder_name));
+                selectElement.append($("<option>").text(item.folder_name).val("/" + item.folder_name));   /* stored as "/NAME" */
             });
         }
         function populateSelecte_jd(elementId, data) {

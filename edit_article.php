@@ -89,6 +89,11 @@ if(isset($_POST['action']) && $_POST['action']=='update')
 		$post['group_folder_name'] = $post['old_group_folder_name'] = $ea_gf_row['issueorgroup_folder'];
 		$_POST['group_folder_name'] = $_POST['old_group_folder_name'] = $ea_gf_row['issueorgroup_folder'];
 	}
+	/* group folder must be "/NAME": an old booking saved without the "/" is corrected (its files move from Vol00000NAME/ to Vol00000/NAME/) */
+	$post['group_folder_name'] = trim((string)$post['group_folder_name']);
+	if ($post['group_folder_name'] === '0') { $post['group_folder_name'] = ''; }
+	if ($post['group_folder_name'] !== '' && $post['group_folder_name'][0] !== '/') { $post['group_folder_name'] = '/'.$post['group_folder_name']; }
+	$_POST['group_folder_name'] = $post['group_folder_name'];
 
 	/* the Department dropdown now shows the saved department: picking the same one is "no change" (no re-assign, no transaction) */
 	if ($_POST['dept_id'] > 0 && $_POST['dept_id'] == $_POST['old_department_id']) { $_POST['dept_id'] = ''; $post['dept_id'] = ''; }
@@ -1674,9 +1679,10 @@ function populateSelecte(elementId, data) {
         function populateSelecte_gf(elementId, data) {
             var selectElement = $("#" + elementId);
             selectElement.empty();
+            selectElement.append($("<option>").text("-Select-").val(""));
 
             $.each(data, function(index, item) {
-                selectElement.append($("<option>").text(item.folder_name).val(item.folder_name));
+                selectElement.append($("<option>").text(item.folder_name).val("/" + item.folder_name));   /* stored as "/NAME" */
             });
         }
         function populateSelecte_jd(elementId, data) {
