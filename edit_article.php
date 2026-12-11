@@ -565,7 +565,7 @@ $insert=mysqli_query($db,"insert into tbl_query_client(`jid`,`cust_id`,`aid`,`fr
 			error_log("edit_article change-log mail failed: " . $e->getMessage());
 		}
 
-		header("location:".$_COOKIE['set_url']."/addedarticles?msg=Successfully added");
+		header("location:".$_COOKIE['set_url']."/addedarticles?msg=Successfully updated");
 		die();	
 }
 
