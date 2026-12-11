@@ -80,8 +80,16 @@ if(isset($_POST['action']) && $_POST['action']=='update')
 	$post['due_dt'] = convert_mdy_ymd($post['due_dt']);
 	$post['due_dt_qr'] = convert_mdy_ymd($post['due_dt_qr']);
 	$post['pub_dt'] = convert_mdy_ymd($post['pub_dt']);
-	
-	
+
+	/* Group Folder is frozen after booking: if the article already has one, keep the saved value whatever was posted,
+	   so a status / Query / Query Reply update can never move it out of its POOL folder (PM request 10-12-2026) */
+	$ea_gf_res = $db->query("SELECT issueorgroup_folder FROM inw_inward_dtl WHERE id = ".(int)$post['id']);
+	$ea_gf_row = $ea_gf_res ? $ea_gf_res->fetch_assoc() : null;
+	if ($ea_gf_row && trim((string)$ea_gf_row['issueorgroup_folder']) !== '') {
+		$post['group_folder_name'] = $post['old_group_folder_name'] = $ea_gf_row['issueorgroup_folder'];
+		$_POST['group_folder_name'] = $_POST['old_group_folder_name'] = $ea_gf_row['issueorgroup_folder'];
+	}
+
 	/* the Department dropdown now shows the saved department: picking the same one is "no change" (no re-assign, no transaction) */
 	if ($_POST['dept_id'] > 0 && $_POST['dept_id'] == $_POST['old_department_id']) { $_POST['dept_id'] = ''; $post['dept_id'] = ''; }
 	//// Same Stage and change the Department ///////
@@ -876,13 +884,25 @@ $ea_h = function ($v) { return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8')
 		$folder_rec = $db->query($query) or ($db->error);		
 		?>
                                 
-                                <select id="group_folder_name" name="group_folder_name" class="form-select" data-placeholder="Choose">
-                                  <option value="">-Select-</option> 
-                                   <?php while($row = $folder_rec->fetch_assoc()){ ?>
-                                  <option value="/<?php echo $row['folder_name']; ?>" <?php if($pinfo['issueorgroup_folder'] == "/".$row['folder_name']){?> selected <?php } ?>><?php echo $row['folder_name']; ?></option>
+                                <?php
+                                /* Group Folder is frozen once booked: show the saved folder, disable the dropdown and post the saved value (PM request 10-12-2026) */
+                                $ea_gf_saved = trim((string)$update_articles[0]['issueorgroup_folder']);
+                                $ea_gf_frozen = ($ea_gf_saved !== '');
+                                $ea_gf_seen = false;
+                                ?>
+                                <select id="group_folder_name" <?php echo $ea_gf_frozen ? 'disabled data-frozen="1" title="Group Folder is fixed after booking"' : 'name="group_folder_name"'; ?> class="form-select" data-placeholder="Choose">
+                                  <option value="">-Select-</option>
+                                   <?php while($row = $folder_rec->fetch_assoc()){ $ea_gf_sel = ($ea_gf_saved !== '' && ltrim($ea_gf_saved, '/') === $row['folder_name']); if ($ea_gf_sel) { $ea_gf_seen = true; } ?>
+                                  <option value="/<?php echo $row['folder_name']; ?>" <?php if($ea_gf_sel){?> selected <?php } ?>><?php echo $row['folder_name']; ?></option>
                                   <?php } ?>
-                                 
+                                  <?php if ($ea_gf_frozen && !$ea_gf_seen) { ?>
+                                  <option value="<?php echo htmlspecialchars($ea_gf_saved, ENT_QUOTES, 'UTF-8'); ?>" selected><?php echo htmlspecialchars(ltrim($ea_gf_saved, '/'), ENT_QUOTES, 'UTF-8'); ?></option>
+                                  <?php } ?>
                                 </select>
+                                <?php if ($ea_gf_frozen) { ?>
+                                <input type="hidden" name="group_folder_name" value="<?php echo htmlspecialchars($ea_gf_saved, ENT_QUOTES, 'UTF-8'); ?>" />
+                                <small class="text-muted"><i class="fa fa-lock"></i> Fixed after booking</small>
+                                <?php } ?>
                 </div>
                 <!--<input type="hidden" name="group_folder_name" id="group_folder_name" value="<?php echo $update_articles[0]['issueorgroup_folder']; ?>" />-->
 <div class="col-12 col-sm-6 col-lg-4">
@@ -1607,6 +1627,7 @@ $("#cust_id").on("change", function() {
                 data: { j_id:j_id },
                 success:function(data){
                    // $('#group_folder_name').html(html);     
+                    if ($('#group_folder_name').data('frozen')) { return; }   /* booked Group Folder stays as saved */
                     populateSelecte_gf("group_folder_name",data);                     
                 }
             }); 
