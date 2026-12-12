@@ -1482,7 +1482,7 @@ $ea_stage_wf = array('FP' => (string)$j_wp_fp, 'REV' => (string)$j_rev_wf, 'FIN'
       var isTex = $.trim($(this).val()).toLowerCase() === 'latex', $h = hint($wfSel, 'ea-wf-hint'), id = null;
       if (isTex) { id = texOf(name); }
       if (id) { setWorkflow(id); $h.removeClass('warn').html('<i class="fa fa-magic"></i> Workflow set to <b></b> for the <b></b> stage (Latex input).').find('b').eq(0).text(WF[id].name).end().eq(1).text($stage.find('option:selected').text()); return; }
-      id = (st === initStage && initWf) ? String(initWf) : idByName(name);
+      id = (st === initStage && initWf && String(initWf) !== String(texOf(name))) ? String(initWf) : idByName(name);   /* the saved workflow, unless that is the TEX one itself */
       if (!id || String($wfSel.val()) === String(id)) { return; }
       setWorkflow(id); $h.removeClass('warn').html('<i class="fa fa-magic"></i> Workflow set to <b></b> for the <b></b> stage.').find('b').eq(0).text(WF[id].name).end().eq(1).text($stage.find('option:selected').text());
     });
