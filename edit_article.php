@@ -1470,6 +1470,23 @@ $ea_stage_wf = array('FP' => (string)$j_wp_fp, 'REV' => (string)$j_rev_wf, 'FIN'
       else { $h.addClass('warn').html('<i class="fa fa-info-circle"></i> This journal has no workflow set for this stage &mdash; please choose the workflow yourself.'); flash($wfSel); }
     });
 
+    /* Input Type -> workflow: Latex = the TEX version of the journal's workflow for the stage (found by name), any other type = the default again */
+    function idByName(n) { var id = null; $.each(WF, function (k, w) { if (w.name === n) { id = k; return false; } }); return id; }
+    function texOf(name) {
+      var c = [name.replace(/-PC-/i, '-TEX-'), name.replace(/-Word/i, '-Tex'), name + '-TEX', name + '-Tex', name + ' (Tex)', name + '(Tex)'], id = null;
+      $.each(c, function (i, n) { if (n.toLowerCase() !== name.toLowerCase() && (id = idByName(n))) { return false; } });
+      return id;
+    }
+    $('select[name=inw_type]').on('change.ea', function () {
+      var st = $stage.val(), name = STAGE_WF[st]; if (!st || !name) { return; }
+      var isTex = $.trim($(this).val()).toLowerCase() === 'latex', $h = hint($wfSel, 'ea-wf-hint'), id = null;
+      if (isTex) { id = texOf(name); }
+      if (id) { setWorkflow(id); $h.removeClass('warn').html('<i class="fa fa-magic"></i> Workflow set to <b></b> for the <b></b> stage (Latex input).').find('b').eq(0).text(WF[id].name).end().eq(1).text($stage.find('option:selected').text()); return; }
+      id = (st === initStage && initWf) ? String(initWf) : idByName(name);
+      if (!id || String($wfSel.val()) === String(id)) { return; }
+      setWorkflow(id); $h.removeClass('warn').html('<i class="fa fa-magic"></i> Workflow set to <b></b> for the <b></b> stage.').find('b').eq(0).text(WF[id].name).end().eq(1).text($stage.find('option:selected').text());
+    });
+
     /* ---------- what changed ---------- */
     function norm(s) { return $.trim(String(s == null ? '' : s).replace(/\s+/g, ' ')); }
     function labelOf($el) {

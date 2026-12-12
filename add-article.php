@@ -456,13 +456,14 @@
 
     /* ---------- stage -> workflow ---------- */
     function applyStage(tries) {
-      var st = $('#stage').val(), id = MAP && MAP.stage[st];
+      var st = $('#stage').val(), id = MAP && MAP.stage[st], isTex = $.trim($('select[name=inw_type]').val()).toLowerCase() === 'latex', texId = MAP && MAP.tex && MAP.tex[st];
       if (!MAP || !st) { return; }
+      if (isTex && texId) { id = texId; } else { texId = ''; }
       if (!id) { $('#aa-wfhint').remove(); $('<div class="ea-hint warn" id="aa-wfhint"><i class="fa fa-info-circle"></i> This journal has no workflow set for this stage &mdash; please choose the workflow yourself.</div>').insertAfter('#aa-chain'); summary(); return; }
       if (!$('#wf_id option[value="' + id + '"]').length) { if ((tries || 0) < 20) { setTimeout(function () { applyStage((tries || 0) + 1); }, 200); } return; }   /* the workflow list is still loading */
       $('#aa-wfhint').remove();
       $('#wf_id').val(String(id)); var $w = $('#wf_id'); $w.removeClass('ea-flash'); void $w[0].offsetWidth; $w.addClass('ea-flash'); setTimeout(function () { $w.removeClass('ea-flash'); }, 1400);
-      $('<div class="ea-hint" id="aa-wfhint"><i class="fa fa-magic"></i> Workflow set to <b></b> for the <b></b> stage.</div>').insertAfter('#aa-chain').find('b').eq(0).text(MAP.wf[id].name).end().eq(1).text(txt($('#stage')));
+      $('<div class="ea-hint" id="aa-wfhint"><i class="fa fa-magic"></i> Workflow set to <b></b> for the <b></b> stage' + (texId ? ' (Latex input).' : '.') + '</div>').insertAfter('#aa-chain').find('b').eq(0).text(MAP.wf[id].name).end().eq(1).text(txt($('#stage')));
       summary(); req();
     }
     $('#j_id').on('change.aa', function () {
@@ -472,6 +473,7 @@
       $.getJSON('get_stage_workflow.php', { j_id: j }, function (d) { if (journalAsked === j) { MAP = d; applyStage(0); } });
     });
     $('#stage').on('change.aa', function () { applyStage(0); });
+    $('select[name=inw_type]').on('change.aa', function () { applyStage(0); });   /* Latex -> the journal's TEX workflow, other types -> its default */
 
     /* ---------- dialog ---------- */
     function short(s) { s = String(s); return s.length > 100 ? s.slice(0, 100) + '…' : s; }

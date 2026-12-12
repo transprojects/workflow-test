@@ -21,4 +21,23 @@ foreach ($names as $stage => $name) {
 		$out['wf'][(string)$w['wf_id']] = array('name' => $w['wf_name'], 'first' => $chain ? $chain[0] : '', 'chain' => $chain);
 	}
 }
+
+/* Latex input: the TEX variant of the journal's workflow, if one exists (TSP-FP-PC-PROOFING -> TSP-FP-TEX-PROOFING, X -> X-TEX ...).
+   Sent as "tex":{"FP":"<wf_id>"}; the page uses it when Input Type is Latex. */
+$out['tex'] = array();
+foreach ($names as $stage => $name) {
+	if ($name === '' || $out['stage'][$stage] === '') { continue; }
+	$cands = array(str_ireplace('-PC-', '-TEX-', $name), str_ireplace('-Word', '-Tex', $name), $name.'-TEX', $name.'-Tex', $name.' (Tex)', $name.'(Tex)');
+	foreach ($cands as $cn) {
+		if (strcasecmp($cn, $name) === 0) { continue; }
+		$r = $db->query("SELECT wf_id, wf_name, wf_code FROM adm_workflow_master WHERE wf_name = '".$db->real_escape_string($cn)."' ORDER BY wf_id ASC LIMIT 1");
+		if ($r && ($w = $r->fetch_assoc())) {
+			$chain = array();
+			foreach (explode(',', (string)$w['wf_code']) as $c) { $c = (int)trim($c); if ($c && isset($dn[$c])) { $chain[] = $dn[$c]; } }
+			$out['tex'][$stage] = (string)$w['wf_id'];
+			$out['wf'][(string)$w['wf_id']] = array('name' => $w['wf_name'], 'first' => $chain ? $chain[0] : '', 'chain' => $chain);
+			break;
+		}
+	}
+}
 echo json_encode($out);
