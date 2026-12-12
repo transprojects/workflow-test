@@ -356,6 +356,11 @@ foreach (array('E:/New_Workflow_Files', 'J:/JOURNAL') as $root) {
 	$total = @disk_total_space($root); $free = @disk_free_space($root);
 	if ($total > 0 && $free !== false) { $disks[] = array('root' => $root, 'total' => $total, 'free' => $free, 'used' => $total - $free); }
 }
+/* everything deleted since the page was introduced, not only the runs listed under Recent activity */
+$r = $db->query("SELECT COUNT(DISTINCT IF(result = 'deleted', a_id, NULL)) AS arts, SUM(result = 'deleted') AS folders, SUM(IF(result = 'deleted', file_count, 0)) AS files,
+		SUM(IF(result = 'deleted', size_bytes, 0)) AS bytes, SUM(result = 'failed') AS failed
+	FROM inw_stage_cleanup_log WHERE mode = 'DELETE'");
+$total = $r ? $r->fetch_assoc() : array('arts' => 0, 'folders' => 0, 'files' => 0, 'bytes' => 0, 'failed' => 0);
 $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (float)$b; while ($b >= 1024 && $i < 4) { $b /= 1024; $i++; } return round($b, 1) . ' ' . $u[$i]; };
 ?>
 <!DOCTYPE html>
@@ -468,6 +473,14 @@ $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (f
     </div>
     <div class="af-card sc-card">
       <h2>Recent activity <span>last 20 runs</span></h2>
+      <div class="sc-bar" style="margin:0 0 10px;font-size:13px;gap:22px;">
+        <b>Total deleted (all runs):</b>
+        <span>Articles <b class="sc-ok"><?php echo number_format((int)$total['arts']); ?></b></span>
+        <span>Folders <b class="sc-ok"><?php echo number_format((int)$total['folders']); ?></b></span>
+        <span>Files <b class="sc-ok"><?php echo number_format((int)$total['files']); ?></b></span>
+        <span>Space freed <b class="sc-ok"><?php echo $e($size($total['bytes'])); ?></b></span>
+        <span>Failed <b class="<?php echo (int)$total['failed'] ? 'sc-bad' : 'sc-ok'; ?>"><?php echo (int)$total['failed']; ?></b></span>
+      </div>
       <div class="sc-scroll"><table class="sc-tbl">
         <thead><tr><th>When</th><th>By</th><th>Mode</th><th>Articles</th><th>Folders</th><th>Size</th><th>Failed</th><th>Article IDs</th></tr></thead>
         <tbody>
