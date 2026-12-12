@@ -1,8 +1,8 @@
 <?php include "includes/includes.php";
 date_default_timezone_set('Asia/Kolkata');
 
-/* Articles > "Stage Folder Cleanup": Customer > Journal > FIN articles > Dry run > Delete.
- * The folder work is done by python-scripts/stage_cleanup/stage_cleanup.py (keeps the current FIN stage and the one before it).
+/* Articles > "Stage Folder Cleanup": Customer > Journal > REV / FIN articles > Dry run > Delete.
+ * The folder work is done by python-scripts/stage_cleanup/stage_cleanup.py (keeps the current stage and the one before it).
  * Every dry run and delete is written to inw_stage_cleanup_log. Table + menu: sql/2026-12-12_stage_cleanup.sql.
  * A run carries on if the user leaves the page: progress is kept in a file in the temp folder (one per user) and the page polls it.
  * Python 3: C:\Windows\py.exe as the other pages do, else searched on the PATH and in the usual install folders; set the environment variable WF_PYTHON if it is elsewhere. */
@@ -157,8 +157,8 @@ if (isset($_POST['action'])) {
 	if ($action === 'articles') {
 		$rows = array();
 		$r = $db->query("SELECT i.id, i.pub_id, i.article_title, i.stage, i.status, i.recv_dt, i.due_dt,
-				(SELECT MAX(l.done_on) FROM inw_stage_cleanup_log l WHERE l.a_id = i.id AND l.mode = 'DELETE' AND l.result = 'deleted') AS cleaned
-			FROM inw_inward_dtl i WHERE i.cust_id = '" . (int)$_POST['cust_id'] . "' AND i.j_id = " . (int)$_POST['j_id'] . " AND i.stage REGEXP '^FIN[0-9]+$'
+				(SELECT MAX(l.done_on) FROM inw_stage_cleanup_log l WHERE l.a_id = i.id AND l.mode = 'DELETE' AND l.result = 'deleted' AND l.current_stage = i.stage) AS cleaned
+			FROM inw_inward_dtl i WHERE i.cust_id = '" . (int)$_POST['cust_id'] . "' AND i.j_id = " . (int)$_POST['j_id'] . " AND i.stage REGEXP '^(REV|FIN)[0-9]+$'
 			ORDER BY i.id DESC");
 		while ($r && ($x = $r->fetch_assoc())) {
 			$rows[] = array('id' => (int)$x['id'], 'pub_id' => $x['pub_id'], 'title' => html_entity_decode(strip_tags((string)$x['article_title'])), 'stage' => $x['stage'],
@@ -298,7 +298,7 @@ $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (f
         <div class="af-field" style="min-width:280px;"><label>Journal</label><select class="form-control" id="sc-jour" disabled><option value="">Select journal</option></select></div>
         <div class="af-field search"><label>Search article</label><input class="form-control" type="text" id="sc-find" placeholder="Article ID or title"></div>
       </div>
-      <div class="sc-msg" style="margin-top:8px;">Only FIN-stage articles are listed. The current FIN stage and the stage before it are kept; older FP / REV / FIN folders are deleted.</div>
+      <div class="sc-msg" style="margin-top:8px;">REV and FIN stage articles are listed. The current stage and the stage before it are kept; older FP / REV / FIN folders are deleted.</div>
     </div>
   </div></div>
   <div class="af-page" style="padding-top:0;">
@@ -311,7 +311,7 @@ $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (f
       </table></div>
       <div class="sc-bar">
         <button type="button" class="af-btn primary" id="sc-dry" disabled><i class="fa fa-search"></i> Dry run</button>
-        <label style="margin:0;font-size:13px;"><input type="checkbox" id="sc-dl"> Also clean the "downloads" copy of the article</label>
+        <label style="margin:0;font-size:13px;"><input type="checkbox" id="sc-dl" checked> Also clean the "downloads" copy of the article</label>
         <span class="sc-msg" id="sc-sel"></span>
       </div>
     </div>
@@ -390,12 +390,12 @@ $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (f
     post({ action: 'articles', cust_id: $id('sc-cust').value, j_id: this.value }).then(function (d) {
       var tb = $id('sc-rows'); tb.textContent = ''; $id('sc-all').checked = false;
       d.rows.forEach(function (a) {
-        var tr = el('tr'), td = el('td'), c = el('input'); c.type = 'checkbox'; c.value = a.id; if (a.cleaned) { c.setAttribute('data-cleaned', '1'); } td.appendChild(c); tr.appendChild(td);
+        var tr = el('tr'), td = el('td'), c = el('input'); c.type = 'checkbox'; c.value = a.id; if (a.cleaned || a.stage === 'REV1') { c.setAttribute('data-cleaned', '1'); }   // REV1: nothing older than the previous stage to delete td.appendChild(c); tr.appendChild(td);
         [a.pub_id, a.title, a.stage, a.status, a.recv, a.due, a.cleaned].forEach(function (v) { tr.appendChild(el('td', v || '-')); });
         tb.appendChild(tr);
       });
-      if (!d.rows.length) { var tr = el('tr'), td = el('td', 'No FIN-stage article in this journal.', 'sc-msg'); td.colSpan = 8; tr.appendChild(td); tb.appendChild(tr); }
-      $id('sc-count').textContent = d.rows.length + ' FIN article(s)'; $id('sc-list').hidden = false; filter(); refresh();
+      if (!d.rows.length) { var tr = el('tr'), td = el('td', 'No REV or FIN stage article in this journal.', 'sc-msg'); td.colSpan = 8; tr.appendChild(td); tb.appendChild(tr); }
+      $id('sc-count').textContent = d.rows.length + ' REV / FIN article(s)'; $id('sc-list').hidden = false; filter(); refresh();
     }).catch(function (x) { err(x.message); });
   };
   $id('sc-find').oninput = filter;

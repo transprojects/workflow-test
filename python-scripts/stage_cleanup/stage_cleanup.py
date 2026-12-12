@@ -1,8 +1,9 @@
-"""Old stage-folder cleanup for FIN articles (used by stage_cleanup.php).
+"""Old stage-folder cleanup for REV and FIN articles (used by stage_cleanup.php).
 
-Keeps the article's current FIN stage and the stage folder just before it, deletes the older ones:
+Keeps the article's current stage and the stage folder just before it, deletes the older ones:
     current FIN1, folders FP REV1 REV2 REV3 REV4 FIN1  ->  delete FP REV1 REV2 REV3, keep REV4 FIN1
     current FIN2, folders FP REV1 FIN1 FIN2            ->  delete FP REV1,           keep FIN1 FIN2
+    current REV3, folders FP REV1 REV2 REV3            ->  delete FP REV1,           keep REV2 REV3
 Only folders named FP, REV<n> or FIN<n> directly inside the article folder are ever touched.
 
 Input  (stdin, JSON):  {"mode": "dryrun" | "delete",
@@ -88,8 +89,8 @@ def plan_article(art):
     if not pub_id or pub_id in (".", "..") or re.search(r'[\\/:*?"<>|]', pub_id):
         res["message"] = "Article ID cannot be used as a folder name."
         return res
-    if not re.match(r"^FIN\d+$", stage):
-        res["message"] = "Current stage is %s; only FIN stages are cleaned." % (stage or "empty")
+    if not re.match(r"^(REV|FIN)\d+$", stage):
+        res["message"] = "Current stage is %s; only REV and FIN stages are cleaned." % (stage or "empty")
         return res
 
     bases = [b for b in art.get("bases", []) if os.path.isdir(b)]
