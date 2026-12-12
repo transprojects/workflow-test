@@ -155,14 +155,45 @@ if (isset($_POST['action'])) {
 	}
 
 	if ($action === 'articles') {
-		$rows = array();
-		$r = $db->query("SELECT i.id, i.pub_id, i.article_title, i.stage, i.status, i.recv_dt, i.due_dt,
-				(SELECT MAX(l.done_on) FROM inw_stage_cleanup_log l WHERE l.a_id = i.id AND l.mode = 'DELETE' AND l.result = 'deleted' AND l.current_stage = i.stage) AS cleaned
-			FROM inw_inward_dtl i WHERE i.cust_id = '" . (int)$_POST['cust_id'] . "' AND i.j_id = " . (int)$_POST['j_id'] . " AND i.stage REGEXP '^(REV|FIN)[0-9]+$'
-			ORDER BY i.id DESC");
+		$cust = (int)$_POST['cust_id']; $jour = (int)$_POST['j_id'];
+		$where = "i.cust_id = '" . $cust . "' AND i.j_id = " . $jour . " AND i.stage REGEXP '^(REV|FIN)[0-9]+$'";
+		session_write_close();
+
+		/* what the log knows about each copy (production / downloads) of the article at its current stage */
+		$log = array();
+		$r = $db->query("SELECT l.a_id, l.batch_id, l.result, l.message, l.done_on, IF(l.folder_path LIKE '%/downloads/%', 'd', 'p') AS loc
+			FROM inw_stage_cleanup_log l JOIN inw_inward_dtl i ON i.id = l.a_id AND i.stage = l.current_stage
+			WHERE " . $where . " AND l.folder_path <> '' ORDER BY l.id");
 		while ($r && ($x = $r->fetch_assoc())) {
+			$k = (int)$x['a_id']; $c = $x['loc'];
+			if (!isset($log[$k][$c])) { $log[$k][$c] = array('batch' => '', 'open' => false, 'deleted' => ''); }
+			if ($log[$k][$c]['batch'] !== $x['batch_id']) { $log[$k][$c]['batch'] = $x['batch_id']; $log[$k][$c]['open'] = false; }   // only the latest run counts
+			if (in_array($x['result'], array('would delete', 'failed', 'skipped'), true) || strpos((string)$x['message'], 'nothing will be deleted') !== false) { $log[$k][$c]['open'] = true; }
+			if ($x['result'] === 'deleted') { $log[$k][$c]['deleted'] = $x['done_on']; }
+		}
+
+		$rows = array();
+		$GLOBALS['sc_downloads'] = true;
+		$r = $db->query("SELECT i.id, i.pub_id, i.article_title, i.stage, i.status, i.recv_dt, i.due_dt, i.work_dir, i.volume_folder, i.issueorgroup_folder
+			FROM inw_inward_dtl i WHERE " . $where . " ORDER BY i.id DESC");
+		while ($r && ($x = $r->fetch_assoc())) {
+			$has = array();
+			foreach (sc_bases($x) as $dir) { $has[stripos($dir, '/downloads/') !== false ? 'd' : 'p'] = true; }
+			$copy = array();
+			foreach (array('p', 'd') as $c) {
+				$l = isset($log[(int)$x['id']][$c]) ? $log[(int)$x['id']][$c] : null;
+				if (!isset($has[$c])) { $copy[$c] = array('s' => 'none', 'on' => ''); }
+				elseif ($x['stage'] === 'REV1') { $copy[$c] = array('s' => 'nothing', 'on' => ''); }          // nothing older than the previous stage
+				elseif (!$l || $l['open']) { $copy[$c] = array('s' => 'pending', 'on' => ''); }
+				elseif ($l['deleted'] !== '') { $copy[$c] = array('s' => 'cleaned', 'on' => $l['deleted']); }
+				else { $copy[$c] = array('s' => 'nothing', 'on' => ''); }
+			}
+			$states = array($copy['p']['s'], $copy['d']['s']);
+			$done = in_array('cleaned', $states, true) || in_array('nothing', $states, true);
+			if (in_array('pending', $states, true)) { $tab = $done ? 'partly' : 'pending'; }
+			else { $tab = $done ? 'done' : 'pending'; }                        // no folder at all: keep it in sight
 			$rows[] = array('id' => (int)$x['id'], 'pub_id' => $x['pub_id'], 'title' => html_entity_decode(strip_tags((string)$x['article_title'])), 'stage' => $x['stage'],
-				'status' => trim(strip_tags((string)$x['status'])), 'recv' => (string)$x['recv_dt'], 'due' => (string)$x['due_dt'], 'cleaned' => (string)$x['cleaned']);
+				'status' => trim(strip_tags((string)$x['status'])), 'recv' => (string)$x['recv_dt'], 'due' => (string)$x['due_dt'], 'p' => $copy['p'], 'd' => $copy['d'], 'tab' => $tab);
 		}
 		$out(array('ok' => true, 'rows' => $rows));
 	}
@@ -325,8 +356,14 @@ $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (f
     <div class="sc-msg sc-bad" id="sc-err" style="margin-bottom:8px;"></div>
     <div class="af-card sc-card" id="sc-list" hidden>
       <h2>1. Articles <span id="sc-count"></span></h2>
+      <div class="af-tabs" id="sc-tabs" style="margin-bottom:10px;">
+        <button type="button" class="af-tab active" data-tab="pending">Pending <b>0</b></button>
+        <button type="button" class="af-tab" data-tab="partly">Partly cleaned <b>0</b></button>
+        <button type="button" class="af-tab" data-tab="done">Done <b>0</b></button>
+        <button type="button" class="af-tab" data-tab="all">All <b>0</b></button>
+      </div>
       <div class="sc-scroll"><table class="sc-tbl">
-        <thead><tr><th><input type="checkbox" id="sc-all" title="Selects the next articles not yet cleaned (up to <?php echo SC_MAX; ?>)"></th><th>Article ID</th><th>Title</th><th>Stage</th><th>Status</th><th>Received</th><th>Due</th><th>Last cleanup</th></tr></thead>
+        <thead><tr><th><input type="checkbox" id="sc-all" title="Selects the next pending articles (up to <?php echo SC_MAX; ?>)"></th><th>Article ID</th><th>Title</th><th>Stage</th><th>Status</th><th>Received</th><th>Due</th><th>Production</th><th>Downloads</th></tr></thead>
         <tbody id="sc-rows"></tbody>
       </table></div>
       <div class="sc-bar">
@@ -388,14 +425,54 @@ $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (f
     var n = ticked().length;
     var rows = document.querySelectorAll('#sc-rows input'), total = rows.length;
     var none = $id('sc-all').checked && !n && total;
-    $id('sc-sel').textContent = n ? n + ' of ' + total + ' selected (at most ' + MAX + ' per run)' : (none ? 'All listed articles are already cleaned - tick the rows to clean again' : '');
+    $id('sc-sel').textContent = n ? n + ' of ' + total + ' selected (at most ' + MAX + ' per run)' : (none ? 'Nothing pending in this list - tick the rows to check again' : '');
     $id('sc-dry').disabled = busy || !n || n > MAX;
     $id('sc-go').disabled = busy || !batch || $id('sc-word').value.trim() !== 'DELETE';
   }
+  var tab = 'pending';
   function filter() {
     var t = $id('sc-find').value.toLowerCase();
-    Array.prototype.forEach.call($id('sc-rows').rows, function (r) { r.hidden = t && r.textContent.toLowerCase().indexOf(t) < 0; });
+    Array.prototype.forEach.call($id('sc-rows').rows, function (r) {
+      var key = r.getAttribute('data-tab');
+      r.hidden = !!key && ((tab !== 'all' && key !== tab) || (!!t && r.textContent.toLowerCase().indexOf(t) < 0));
+    });
   }
+  function copyCell(c) {
+    if (c.s === 'cleaned') { return el('td', 'Cleaned ' + c.on.slice(0, 16), 'sc-ok'); }
+    if (c.s === 'pending') { return el('td', 'Pending', 'sc-bad'); }
+    return el('td', c.s === 'nothing' ? 'Nothing to clean' : 'No folder', 'sc-msg');
+  }
+  function loadList() {
+    var jour = $id('sc-jour').value;
+    return post({ action: 'articles', cust_id: $id('sc-cust').value, j_id: jour }).then(function (d) {
+      if (jour !== $id('sc-jour').value) { return; }
+      var tb = $id('sc-rows'), n = { pending: 0, partly: 0, done: 0, all: d.rows.length }; tb.textContent = ''; $id('sc-all').checked = false;
+      d.rows.forEach(function (a) {
+        var tr = el('tr'), td = el('td'), c = el('input'); c.type = 'checkbox'; c.value = a.id; td.appendChild(c); tr.appendChild(td);
+        [a.pub_id, a.title, a.stage, a.status, a.recv, a.due].forEach(function (v) { tr.appendChild(el('td', v || '-')); });
+        tr.appendChild(copyCell(a.p)); tr.appendChild(copyCell(a.d));
+        tr.setAttribute('data-tab', a.tab); n[a.tab]++;
+        if (a.p.s === 'pending') { c.setAttribute('data-p', '1'); }
+        if (a.d.s === 'pending') { c.setAttribute('data-d', '1'); }
+        tb.appendChild(tr);
+      });
+      if (!d.rows.length) { var tr = el('tr'), td = el('td', 'No REV or FIN stage article in this journal.', 'sc-msg'); td.colSpan = 9; tr.appendChild(td); tb.appendChild(tr); }
+      Array.prototype.forEach.call($id('sc-tabs').children, function (b) { b.querySelector('b').textContent = n[b.getAttribute('data-tab')]; });
+      $id('sc-count').textContent = d.rows.length + ' REV / FIN article(s)'; $id('sc-list').hidden = false; filter(); refresh();
+    }).catch(function (x) { err(x.message); });
+  }
+  Array.prototype.forEach.call($id('sc-tabs').children, function (b) {
+    b.onclick = function () {
+      if (busy) { tab = b.getAttribute('data-tab'); } else {
+        // ticks do not carry over to another tab, so a hidden row is never deleted by mistake
+        tab = b.getAttribute('data-tab'); $id('sc-all').checked = false;
+        Array.prototype.forEach.call(document.querySelectorAll('#sc-rows input'), function (c) { c.checked = false; });
+        clearPlan();
+      }
+      Array.prototype.forEach.call($id('sc-tabs').children, function (x) { x.classList.toggle('active', x === b); });
+      filter(); refresh();
+    };
+  });
 
   $id('sc-cust').onchange = function () {
     var j = $id('sc-jour'); j.length = 1; j.disabled = true; $id('sc-list').hidden = true; clearPlan(); err('');
@@ -406,22 +483,12 @@ $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (f
   };
   $id('sc-jour').onchange = function () {
     $id('sc-list').hidden = true; clearPlan(); err('');
-    if (!this.value) { return; }
-    post({ action: 'articles', cust_id: $id('sc-cust').value, j_id: this.value }).then(function (d) {
-      var tb = $id('sc-rows'); tb.textContent = ''; $id('sc-all').checked = false;
-      d.rows.forEach(function (a) {
-        var tr = el('tr'), td = el('td'), c = el('input'); c.type = 'checkbox'; c.value = a.id; if (a.cleaned || a.stage === 'REV1') { c.setAttribute('data-cleaned', '1'); }   // REV1: nothing older than the previous stage to delete td.appendChild(c); tr.appendChild(td);
-        [a.pub_id, a.title, a.stage, a.status, a.recv, a.due, a.cleaned].forEach(function (v) { tr.appendChild(el('td', v || '-')); });
-        tb.appendChild(tr);
-      });
-      if (!d.rows.length) { var tr = el('tr'), td = el('td', 'No REV or FIN stage article in this journal.', 'sc-msg'); td.colSpan = 8; tr.appendChild(td); tb.appendChild(tr); }
-      $id('sc-count').textContent = d.rows.length + ' REV / FIN article(s)'; $id('sc-list').hidden = false; filter(); refresh();
-    }).catch(function (x) { err(x.message); });
+    if (this.value) { loadList(); }
   };
   $id('sc-find').oninput = filter;
   $id('sc-all').onchange = function () {
-    var on = this.checked, n = 0;
-    Array.prototype.forEach.call(document.querySelectorAll('#sc-rows input'), function (c) { c.checked = on && !c.closest('tr').hidden && !c.hasAttribute('data-cleaned') && n++ < MAX; });
+    var on = this.checked, n = 0, dl = $id('sc-dl').checked;
+    Array.prototype.forEach.call(document.querySelectorAll('#sc-rows input'), function (c) { c.checked = on && !c.closest('tr').hidden && (c.hasAttribute('data-p') || (dl && c.hasAttribute('data-d'))) && n++ < MAX; });
     clearPlan(); refresh();
   };
   $id('sc-rows').onchange = function () { clearPlan(); refresh(); };
@@ -471,7 +538,8 @@ $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (f
       seen = true;
       show(j);
       if (j.state === 'running') { waiting = j.batch; setBusy(true); poll(3000); return; }
-      waiting = ''; setBusy(false);
+      var ran = waiting !== ''; waiting = ''; setBusy(false);
+      if (ran && !$id('sc-list').hidden) { loadList(); }
     }).catch(function () { poll(5000); });
   }
   function start(data) {
