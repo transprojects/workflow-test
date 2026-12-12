@@ -1,0 +1,194 @@
+"""Old stage-folder cleanup for FIN articles (used by stage_cleanup.php).
+
+Keeps the article's current FIN stage and the stage folder just before it, deletes the older ones:
+    current FIN1, folders FP REV1 REV2 REV3 REV4 FIN1  ->  delete FP REV1 REV2 REV3, keep REV4 FIN1
+    current FIN2, folders FP REV1 FIN1 FIN2            ->  delete FP REV1,           keep FIN1 FIN2
+Only folders named FP, REV<n> or FIN<n> directly inside the article folder are ever touched.
+
+Input  (stdin, JSON):  {"mode": "dryrun" | "delete",
+                        "articles": [{"id": 1, "pub_id": "X", "stage": "FIN1", "bases": ["<article folder>", ...],
+                                      "approved": ["<folder path>", ...]   # delete mode: the dry-run list
+                                     }]}
+Output (stdout, JSON): {"ok": true, "articles": [{"id": 1, "status": "ready|nothing|skipped|done|partial|changed",
+                                                  "message": "...", "folders": [...]}]}
+Standard library only.
+"""
+import json
+import os
+import re
+import shutil
+import stat
+import sys
+
+# Nothing outside these folders can be deleted. Add the server's other production roots here.
+ALLOWED_ROOTS = [
+    "E:/New_Workflow_Files/JOURNAL/production",
+    "E:/New_Workflow_Files/JOURNAL/downloads",
+    "J:/JOURNAL/production",
+    "J:/JOURNAL/downloads",
+]
+
+STAGE_RE = re.compile(r"^(FP|REV(\d+)|FIN(\d+))$", re.IGNORECASE)
+
+
+def rank(name):
+    """Position of a stage folder in the life of an article: FP < REV1.. < FIN1.."""
+    m = STAGE_RE.match(name or "")
+    if not m:
+        return None
+    if m.group(2) is not None:
+        return (1, int(m.group(2)))
+    if m.group(3) is not None:
+        return (2, int(m.group(3)))
+    return (0, 0)
+
+
+def norm(path):
+    return os.path.normcase(os.path.realpath(path))
+
+
+def is_inside(path, root):
+    p, r = norm(path), norm(root)
+    return p.startswith(r.rstrip("\\/") + os.sep)
+
+
+def is_link(path):
+    """Symlink or Windows junction: never follow or delete these."""
+    if os.path.islink(path):
+        return True
+    attrs = getattr(os.lstat(path), "st_file_attributes", 0)
+    return bool(attrs & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400))
+
+
+def measure(path):
+    files, size = 0, 0
+    for root, _dirs, names in os.walk(path):
+        for n in names:
+            files += 1
+            try:
+                size += os.path.getsize(os.path.join(root, n))
+            except OSError:
+                pass
+    return files, size
+
+
+def safe_article_dir(base, pub_id):
+    base = os.path.normpath(base)
+    if os.path.basename(base).lower() != pub_id.lower():
+        return False
+    return any(is_inside(base, r) for r in ALLOWED_ROOTS)
+
+
+def plan_article(art):
+    """Scan the article folder(s) and decide what is kept and what is deleted. Deletes nothing."""
+    res = {"id": art.get("id"), "status": "skipped", "message": "", "folders": []}
+    pub_id = str(art.get("pub_id") or "").strip()
+    stage = str(art.get("stage") or "").strip().upper()
+
+    if not pub_id or pub_id in (".", "..") or re.search(r'[\\/:*?"<>|]', pub_id):
+        res["message"] = "Article ID cannot be used as a folder name."
+        return res
+    if not re.match(r"^FIN\d+$", stage):
+        res["message"] = "Current stage is %s; only FIN stages are cleaned." % (stage or "empty")
+        return res
+
+    bases = [b for b in art.get("bases", []) if os.path.isdir(b)]
+    if not bases:
+        res["message"] = "Article folder not found on the server."
+        return res
+
+    current_found = False
+    notes = []
+    for base in bases:
+        if not safe_article_dir(base, pub_id):
+            notes.append("Ignored (outside the allowed folders): %s" % base)
+            continue
+        found = {}
+        for name in os.listdir(base):
+            full = os.path.join(base, name)
+            if rank(name) is not None and os.path.isdir(full):
+                found[name] = full
+        if any(rank(n) > rank(stage) for n in found):
+            res["folders"] = []
+            res["message"] = "A later stage folder than %s exists; check the article stage first." % stage
+            return res
+        if any(n.upper() == stage for n in found):
+            current_found = True
+
+        older = sorted((n for n in found if rank(n) < rank(stage)), key=rank)
+        previous = older[-1] if older else None
+        for name in sorted(found, key=rank):
+            path = found[name].replace("\\", "/")
+            keep = name.upper() == stage or name == previous
+            linked = is_link(found[name])
+            files, size = (0, 0) if linked else measure(found[name])
+            res["folders"].append({
+                "stage": name.upper(), "path": path, "files": files, "size": size,
+                "action": "keep" if keep or linked else "delete",
+                "note": "linked folder, left alone" if linked else "",
+            })
+
+    if not current_found:
+        # without the current stage on disk the older folders may be the only copy
+        for f in res["folders"]:
+            f["action"] = "keep"
+        notes.append("%s folder not found, so nothing will be deleted." % stage)
+        res["message"] = " ".join(notes)
+        return res
+
+    res["status"] = "ready" if any(f["action"] == "delete" for f in res["folders"]) else "nothing"
+    if res["status"] == "nothing":
+        notes.append("Nothing older to delete.")
+    res["message"] = " ".join(notes)
+    return res
+
+
+def _make_writable(func, path, _exc):
+    os.chmod(path, stat.S_IWRITE)
+    func(path)
+
+
+def delete_article(art):
+    res = plan_article(art)
+    if res["status"] != "ready":
+        return res
+    approved = {os.path.normcase(os.path.normpath(p)) for p in art.get("approved", [])}
+    wanted = [f for f in res["folders"] if f["action"] == "delete"]
+    if {os.path.normcase(os.path.normpath(f["path"])) for f in wanted} != approved:
+        res["status"] = "changed"
+        res["message"] = "Folders changed since the dry run. Run the dry run again."
+        return res
+
+    failed = 0
+    for f in wanted:
+        try:
+            shutil.rmtree(f["path"], onerror=_make_writable)
+            f["result"] = "deleted"
+        except OSError as ex:
+            failed += 1
+            f["result"] = "failed"
+            f["note"] = str(ex)[:200]
+    res["status"] = "partial" if failed else "done"
+    if failed:
+        res["message"] = "%d folder(s) could not be deleted (a file may be open)." % failed
+    return res
+
+
+def main():
+    try:
+        req = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+        run = {"dryrun": plan_article, "delete": delete_article}[req["mode"]]
+    except (ValueError, KeyError) as ex:
+        print(json.dumps({"ok": False, "error": "Bad request: %s" % ex}))
+        return
+    out = []
+    for art in req.get("articles", []):
+        try:
+            out.append(run(art))
+        except Exception as ex:  # one bad article must not stop the rest
+            out.append({"id": art.get("id"), "status": "skipped", "message": str(ex)[:200], "folders": []})
+    print(json.dumps({"ok": True, "articles": out}))
+
+
+if __name__ == "__main__":
+    main()
