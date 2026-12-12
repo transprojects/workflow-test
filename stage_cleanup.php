@@ -240,7 +240,7 @@ $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (f
     <div class="af-card sc-card" id="sc-list" hidden>
       <h2>1. Articles <span id="sc-count"></span></h2>
       <div class="sc-scroll"><table class="sc-tbl">
-        <thead><tr><th><input type="checkbox" id="sc-all"></th><th>Article ID</th><th>Title</th><th>Stage</th><th>Status</th><th>Received</th><th>Due</th><th>Last cleanup</th></tr></thead>
+        <thead><tr><th><input type="checkbox" id="sc-all" title="Selects the next articles not yet cleaned (up to <?php echo SC_MAX; ?>)"></th><th>Article ID</th><th>Title</th><th>Stage</th><th>Status</th><th>Received</th><th>Due</th><th>Last cleanup</th></tr></thead>
         <tbody id="sc-rows"></tbody>
       </table></div>
       <div class="sc-bar">
@@ -296,7 +296,9 @@ $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (f
   function clearPlan() { batch = ''; planned = []; $id('sc-result').hidden = true; $id('sc-word').value = ''; }
   function refresh() {
     var n = ticked().length;
-    $id('sc-sel').textContent = n ? n + ' selected' + (n > MAX ? ' (at most ' + MAX + ' per run)' : '') : '';
+    var rows = document.querySelectorAll('#sc-rows input'), total = rows.length;
+    var none = $id('sc-all').checked && !n && total;
+    $id('sc-sel').textContent = n ? n + ' of ' + total + ' selected (at most ' + MAX + ' per run)' : (none ? 'All listed articles are already cleaned - tick the rows to clean again' : '');
     $id('sc-dry').disabled = busy || !n || n > MAX;
     $id('sc-go').disabled = busy || !batch || $id('sc-word').value.trim() !== 'DELETE';
   }
@@ -318,7 +320,7 @@ $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (f
     post({ action: 'articles', cust_id: $id('sc-cust').value, j_id: this.value }).then(function (d) {
       var tb = $id('sc-rows'); tb.textContent = ''; $id('sc-all').checked = false;
       d.rows.forEach(function (a) {
-        var tr = el('tr'), td = el('td'), c = el('input'); c.type = 'checkbox'; c.value = a.id; td.appendChild(c); tr.appendChild(td);
+        var tr = el('tr'), td = el('td'), c = el('input'); c.type = 'checkbox'; c.value = a.id; if (a.cleaned) { c.setAttribute('data-cleaned', '1'); } td.appendChild(c); tr.appendChild(td);
         [a.pub_id, a.title, a.stage, a.status, a.recv, a.due, a.cleaned].forEach(function (v) { tr.appendChild(el('td', v || '-')); });
         tb.appendChild(tr);
       });
@@ -329,7 +331,7 @@ $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (f
   $id('sc-find').oninput = filter;
   $id('sc-all').onchange = function () {
     var on = this.checked, n = 0;
-    Array.prototype.forEach.call(document.querySelectorAll('#sc-rows input'), function (c) { c.checked = on && !c.closest('tr').hidden && n++ < MAX; });
+    Array.prototype.forEach.call(document.querySelectorAll('#sc-rows input'), function (c) { c.checked = on && !c.closest('tr').hidden && !c.hasAttribute('data-cleaned') && n++ < MAX; });
     clearPlan(); refresh();
   };
   $id('sc-rows').onchange = function () { clearPlan(); refresh(); };
