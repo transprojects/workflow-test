@@ -421,6 +421,7 @@ $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (f
         <div class="af-field search"><label>Search article</label><input class="form-control" type="text" id="sc-find" placeholder="Article ID or title"></div>
       </div>
       <div class="sc-msg" style="margin-top:8px;">REV, PMC and FIN stage articles are listed. The current stage and the stage before it are kept; older FP / REV / PMC / FIN folders are deleted.</div>
+      <div id="sc-jsize" style="margin-top:8px;font-size:13.5px;" hidden></div>
     </div>
   </div></div>
   <div class="af-page" style="padding-top:0;">
@@ -467,8 +468,9 @@ $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (f
         <tfoot id="sc-space-foot"></tfoot>
       </table></div>
       <div class="sc-bar">
-        <button type="button" class="af-btn" id="sc-space-again"><i class="fa fa-refresh"></i> Measure again</button>
-        <span class="sc-msg">Journal folders only. A large journal can take a few minutes to measure; results are kept for a day.</span>
+        <button type="button" class="af-btn" id="sc-space-again"><i class="fa fa-refresh"></i> Measure all journals</button>
+        <button type="button" class="af-btn" id="sc-space-stop" hidden><i class="fa fa-stop"></i> Stop</button>
+        <span class="sc-msg">Only the journal you select is measured. A large journal can take a few minutes; results are kept for a day.</span>
       </div>
     </div>
     <div class="af-card sc-card">
@@ -570,45 +572,69 @@ $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (f
   });
 
   /* space per journal: one journal is measured at a time, saved ones show at once */
-  var space = [], queue = [], spaceRun = 0;
+  var space = [], queue = [], spaceRun = 0, measuring;          // measuring: journal id being measured now
+  /* the chosen journal's size, under the filters */
+  function drawJSize(working) {
+    var box = $id('sc-jsize'), id = +$id('sc-jour').value, j = space.filter(function (x) { return x.id === id; })[0];
+    box.textContent = ''; box.hidden = !j;
+    if (!j) { return; }
+    var s = j.space;
+    box.appendChild(el('b', j.name + (s ? (s.folders ? ' uses ' : ': no folder found') : (working === id || queue.indexOf(id) >= 0 ? ': measuring the space...' : ': space not measured yet'))));
+    if (s && s.folders) {
+      box.appendChild(el('b', size(s.p + s.d + s.a), 'sc-ok'));
+      box.appendChild(el('span', '  (Production ' + size(s.p) + ', Downloads ' + size(s.d) + ', Archive ' + size(s.a) + ') - measured ' + s.on + (working === id ? ', measuring again...' : ''), 'sc-msg'));
+    }
+  }
   function drawSpace(working) {
+    drawJSize(working);
     var tb = $id('sc-space-rows'), sum = { p: 0, d: 0, a: 0, t: 0 }, done = 0, no = 0; tb.textContent = '';
     var total = function (s) { return s ? s.p + s.d + s.a : -1; };
     space.slice().sort(function (x, y) { return total(y.space) - total(x.space); }).forEach(function (j) {
       var tr = el('tr'), s = j.space; tr.appendChild(el('td', ++no)); tr.appendChild(el('td', j.name));
       ['p', 'd', 'a'].forEach(function (k) { tr.appendChild(el('td', s ? size(s[k]) : '-')); if (s) { sum[k] += s[k]; } });
       tr.appendChild(el('td', s ? size(total(s)) : '-', 'sc-ok'));
-      tr.appendChild(el('td', j.id === working ? 'Measuring...' : (s ? (s.folders ? s.on : 'No folder found') : 'Waiting'), 'sc-msg'));
+      tr.appendChild(el('td', j.id === working ? 'Measuring...' : (s ? (s.folders ? s.on : 'No folder found') : (queue.indexOf(j.id) >= 0 ? 'Waiting' : 'Not measured')), 'sc-msg'));
       if (s) { done++; sum.t += total(s); }
       tb.appendChild(tr);
     });
     var f = $id('sc-space-foot'); f.textContent = '';
     var tr = el('tr'); ['', 'Customer total', size(sum.p), size(sum.d), size(sum.a), size(sum.t), done + ' of ' + space.length + ' journals'].forEach(function (v) { tr.appendChild(el('td', v, 'sc-ok')); }); f.appendChild(tr);
-    $id('sc-space-info').textContent = size(sum.t) + (done < space.length || working ? ' so far' : '');
+    $id('sc-space-info').textContent = size(sum.t) + (done < space.length || working ? ' (' + done + ' journals measured)' : '');
   }
   function measureNext(run) {
-    if (run !== spaceRun) { return; }
+    if (run !== spaceRun || measuring !== undefined) { return; }
     var id = queue.shift();
     $id('sc-space-again').disabled = id !== undefined;
+    $id('sc-space-stop').hidden = id === undefined;
     if (id === undefined) { drawSpace(); return; }
-    drawSpace(id);
+    measuring = id; drawSpace(id);
     post({ action: 'measure', cust_id: $id('sc-cust').value, j_id: id }).then(function (d) {
       if (run !== spaceRun) { return; }
       space.forEach(function (j) { if (j.id === id) { j.space = d.space; } });
-      measureNext(run);
-    }).catch(function (x) { if (run === spaceRun) { err('Space could not be measured: ' + x.message); queue = []; measureNext(run); } });
+      measuring = undefined; measureNext(run);
+    }).catch(function (x) { if (run === spaceRun) { err('Space could not be measured: ' + x.message); queue = []; measuring = undefined; measureNext(run); } });
+  }
+  /* measure the chosen journal only, unless a result from the last day is saved */
+  function wantJournal(force) {
+    var id = +$id('sc-jour').value, j = space.filter(function (x) { return x.id === id; })[0];
+    if (j && id !== measuring && (force || !j.space || j.space.age > 86400)) {
+      queue = [id].concat(queue.filter(function (x) { return x !== id; }));
+      measureNext(spaceRun);
+    }
+    drawSpace(measuring);
   }
   function loadSpace() {
-    var run = ++spaceRun, cust = $id('sc-cust').value; queue = []; space = []; $id('sc-space').hidden = true;
+    var run = ++spaceRun, cust = $id('sc-cust').value; queue = []; space = []; measuring = undefined;
+    $id('sc-space').hidden = true; $id('sc-jsize').hidden = true; $id('sc-space-stop').hidden = true; $id('sc-space-again').disabled = false;
     if (!cust) { return; }
     post({ action: 'space', cust_id: cust }).then(function (d) {
       if (run !== spaceRun) { return; }
       space = d.rows; $id('sc-space').hidden = !space.length;
-      queue = space.filter(function (j) { return !j.space || j.space.age > 86400; }).map(function (j) { return j.id; });
-      measureNext(run);
+      wantJournal();                                                     // saved sizes show at once; nothing else is measured
     }).catch(function (x) { err(x.message); });
   }
-  $id('sc-space-again').onclick = function () { queue = space.map(function (j) { return j.id; }); measureNext(++spaceRun); };
+  $id('sc-space-again').onclick = function () { queue = space.map(function (j) { return j.id; }).filter(function (x) { return x !== measuring; }); measureNext(spaceRun); };
+  $id('sc-space-stop').onclick = function () { queue = []; this.hidden = true; drawSpace(measuring); };     // the one in hand still finishes
 
   $id('sc-cust').onchange = function () {
     loadSpace();
@@ -620,6 +646,7 @@ $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (f
   };
   $id('sc-jour').onchange = function () {
     $id('sc-list').hidden = true; clearPlan(); err('');
+    wantJournal();
     if (this.value) { loadList(); }
   };
   $id('sc-find').oninput = filter;
@@ -677,8 +704,7 @@ $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (f
       if (j.state === 'running') { waiting = j.batch; setBusy(true); poll(3000); return; }
       var ran = waiting !== ''; waiting = ''; setBusy(false);
       if (ran && !$id('sc-list').hidden) { loadList(); }
-      var jour = +$id('sc-jour').value;                                        // folders were deleted: measure this journal again
-      if (ran && j.mode === 'delete' && jour && space.length) { var idle = !queue.length && !$id('sc-space-again').disabled; queue.push(jour); if (idle) { measureNext(spaceRun); } }
+      if (ran && j.mode === 'delete') { wantJournal(true); }                  // folders were deleted: measure this journal again
     }).catch(function () { poll(5000); });
   }
   function start(data) {
