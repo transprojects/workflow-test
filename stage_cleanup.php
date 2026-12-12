@@ -122,6 +122,43 @@ function sc_job_can_delete($job) {
 	return $job && $job['mode'] === 'dryrun' && $job['state'] === 'done' && $job['approved'] && time() - $job['finished'] <= 1800;
 }
 
+/* ---------- space per journal: measured on demand, kept in the temp folder (one file per customer, shared by all users) ---------- */
+function sc_space_file($cust) { return sys_get_temp_dir() . '/wf_stage_space_' . sha1(__DIR__ . '|' . (int)$cust) . '.json'; }
+function sc_space_load($cust) {
+	$t = @file_get_contents(sc_space_file($cust));
+	$d = $t ? json_decode($t, true) : null;
+	return is_array($d) ? $d : array();
+}
+function sc_space_save($cust, $j, $row) {
+	$h = fopen(sc_space_file($cust), 'c+');
+	if (!$h) { return; }
+	flock($h, LOCK_EX);
+	$d = json_decode((string)stream_get_contents($h), true);
+	if (!is_array($d)) { $d = array(); }
+	$d[(int)$j] = $row;
+	ftruncate($h, 0); rewind($h); fwrite($h, json_encode($d));
+	flock($h, LOCK_UN); fclose($h);
+}
+/* the journal's folders on disk: work_dir of its articles (production or archive), plus the downloads copy */
+function sc_journal_dirs($db, $cust, $j) {
+	require_once __DIR__ . '/includes/path_map.php';
+	$r = $db->query("SELECT DISTINCT work_dir FROM inw_inward_dtl WHERE cust_id = '" . (int)$cust . "' AND j_id = " . (int)$j);
+	$dirs = array();
+	while ($r && ($x = $r->fetch_assoc())) {
+		$dir = rtrim(str_replace('\\', '/', (string)$x['work_dir']), '/');
+		if (strpos($dir, '..') !== false || !preg_match('~/JOURNALS/[^/]+/[^/]+$~i', $dir)) { continue; }   // only a journal's own folder
+		$list = array($dir);
+		if (stripos($dir, '/JOURNAL/production/') !== false) { $list[] = str_ireplace('/JOURNAL/production/', '/JOURNAL/downloads/', $dir); }
+		foreach ($list as $p) {
+			$real = wf_existing_dir($p);
+			if (!is_dir($real)) { continue; }
+			$key = stripos($real, '/downloads/') !== false ? 'd' : (stripos($real, 'Archive') !== false ? 'a' : 'p');
+			$dirs[strtolower($real)] = array('key' => $key, 'path' => $real);
+		}
+	}
+	return array_values($dirs);
+}
+
 /* ---------- AJAX ---------- */
 if (isset($_POST['action'])) {
 	while (ob_get_level() > 0) { ob_end_clean(); }
@@ -152,6 +189,35 @@ if (isset($_POST['action'])) {
 		$r = $db->query("SELECT j_id, j_code, j_name FROM adm_journals WHERE j_cust_id = " . (int)$_POST['cust_id'] . " ORDER BY j_code");
 		while ($r && ($x = $r->fetch_assoc())) { $rows[] = array('id' => (int)$x['j_id'], 'name' => html_entity_decode($x['j_code'] . ' - ' . $x['j_name'])); }
 		$out(array('ok' => true, 'rows' => $rows));
+	}
+
+	if ($action === 'space') {
+		$cust = (int)$_POST['cust_id'];
+		session_write_close();
+		$saved = sc_space_load($cust);
+		$rows = array();
+		$r = $db->query("SELECT j.j_id, j.j_code FROM adm_journals j WHERE j.j_cust_id = " . $cust . "
+			AND EXISTS (SELECT 1 FROM inw_inward_dtl i WHERE i.cust_id = '" . $cust . "' AND i.j_id = j.j_id) ORDER BY j.j_code");
+		while ($r && ($x = $r->fetch_assoc())) {
+			$s = isset($saved[(int)$x['j_id']]) ? $saved[(int)$x['j_id']] : null;
+			if ($s) { $s['age'] = time() - $s['at']; }
+			$rows[] = array('id' => (int)$x['j_id'], 'name' => html_entity_decode($x['j_code']), 'space' => $s);
+		}
+		$out(array('ok' => true, 'rows' => $rows));
+	}
+
+	if ($action === 'measure') {
+		$cust = (int)$_POST['cust_id']; $jour = (int)$_POST['j_id'];
+		session_write_close();                       // measuring can take minutes; do not block other pages
+		@set_time_limit(900);
+		$dirs = sc_journal_dirs($db, $cust, $jour);
+		$res = $dirs ? sc_python(array('mode' => 'size', 'dirs' => $dirs)) : array('ok' => true, 'sizes' => array());
+		if (empty($res['ok'])) { $out($res); }
+		$row = array('p' => 0, 'd' => 0, 'a' => 0, 'at' => time(), 'on' => date('d-M H:i'), 'folders' => count($dirs));
+		foreach ($res['sizes'] as $k => $v) { $row[$k] = $v['size']; }
+		sc_space_save($cust, $jour, $row);
+		$row['age'] = 0;
+		$out(array('ok' => true, 'space' => $row));
 	}
 
 	if ($action === 'articles') {
@@ -388,6 +454,18 @@ $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (f
         <span class="sc-msg">Deleted folders cannot be recovered.</span>
       </div>
     </div>
+    <div class="af-card sc-card" id="sc-space" hidden>
+      <h2>Space used by journal <span id="sc-space-info"></span></h2>
+      <div class="sc-scroll"><table class="sc-tbl">
+        <thead><tr><th>S.No</th><th>Journal</th><th>Production</th><th>Downloads</th><th>Archive</th><th>Total</th><th>Measured</th></tr></thead>
+        <tbody id="sc-space-rows"></tbody>
+        <tfoot id="sc-space-foot"></tfoot>
+      </table></div>
+      <div class="sc-bar">
+        <button type="button" class="af-btn" id="sc-space-again"><i class="fa fa-refresh"></i> Measure again</button>
+        <span class="sc-msg">Journal folders only. A large journal can take a few minutes to measure; results are kept for a day.</span>
+      </div>
+    </div>
     <div class="af-card sc-card">
       <h2>Recent activity <span>last 20 runs</span></h2>
       <div class="sc-scroll"><table class="sc-tbl">
@@ -478,7 +556,49 @@ $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (f
     };
   });
 
+  /* space per journal: one journal is measured at a time, saved ones show at once */
+  var space = [], queue = [], spaceRun = 0;
+  function drawSpace(working) {
+    var tb = $id('sc-space-rows'), sum = { p: 0, d: 0, a: 0, t: 0 }, done = 0, no = 0; tb.textContent = '';
+    var total = function (s) { return s ? s.p + s.d + s.a : -1; };
+    space.slice().sort(function (x, y) { return total(y.space) - total(x.space); }).forEach(function (j) {
+      var tr = el('tr'), s = j.space; tr.appendChild(el('td', ++no)); tr.appendChild(el('td', j.name));
+      ['p', 'd', 'a'].forEach(function (k) { tr.appendChild(el('td', s ? size(s[k]) : '-')); if (s) { sum[k] += s[k]; } });
+      tr.appendChild(el('td', s ? size(total(s)) : '-', 'sc-ok'));
+      tr.appendChild(el('td', j.id === working ? 'Measuring...' : (s ? (s.folders ? s.on : 'No folder found') : 'Waiting'), 'sc-msg'));
+      if (s) { done++; sum.t += total(s); }
+      tb.appendChild(tr);
+    });
+    var f = $id('sc-space-foot'); f.textContent = '';
+    var tr = el('tr'); ['', 'Customer total', size(sum.p), size(sum.d), size(sum.a), size(sum.t), done + ' of ' + space.length + ' journals'].forEach(function (v) { tr.appendChild(el('td', v, 'sc-ok')); }); f.appendChild(tr);
+    $id('sc-space-info').textContent = size(sum.t) + (done < space.length || working ? ' so far' : '');
+  }
+  function measureNext(run) {
+    if (run !== spaceRun) { return; }
+    var id = queue.shift();
+    $id('sc-space-again').disabled = id !== undefined;
+    if (id === undefined) { drawSpace(); return; }
+    drawSpace(id);
+    post({ action: 'measure', cust_id: $id('sc-cust').value, j_id: id }).then(function (d) {
+      if (run !== spaceRun) { return; }
+      space.forEach(function (j) { if (j.id === id) { j.space = d.space; } });
+      measureNext(run);
+    }).catch(function (x) { if (run === spaceRun) { err('Space could not be measured: ' + x.message); queue = []; measureNext(run); } });
+  }
+  function loadSpace() {
+    var run = ++spaceRun, cust = $id('sc-cust').value; queue = []; space = []; $id('sc-space').hidden = true;
+    if (!cust) { return; }
+    post({ action: 'space', cust_id: cust }).then(function (d) {
+      if (run !== spaceRun) { return; }
+      space = d.rows; $id('sc-space').hidden = !space.length;
+      queue = space.filter(function (j) { return !j.space || j.space.age > 86400; }).map(function (j) { return j.id; });
+      measureNext(run);
+    }).catch(function (x) { err(x.message); });
+  }
+  $id('sc-space-again').onclick = function () { queue = space.map(function (j) { return j.id; }); measureNext(++spaceRun); };
+
   $id('sc-cust').onchange = function () {
+    loadSpace();
     var j = $id('sc-jour'); j.length = 1; j.disabled = true; $id('sc-list').hidden = true; clearPlan(); err('');
     if (!this.value) { return; }
     post({ action: 'journals', cust_id: this.value }).then(function (d) {
@@ -544,6 +664,8 @@ $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (f
       if (j.state === 'running') { waiting = j.batch; setBusy(true); poll(3000); return; }
       var ran = waiting !== ''; waiting = ''; setBusy(false);
       if (ran && !$id('sc-list').hidden) { loadList(); }
+      var jour = +$id('sc-jour').value;                                        // folders were deleted: measure this journal again
+      if (ran && j.mode === 'delete' && jour && space.length) { var idle = !queue.length && !$id('sc-space-again').disabled; queue.push(jour); if (idle) { measureNext(spaceRun); } }
     }).catch(function () { poll(5000); });
   }
   function start(data) {

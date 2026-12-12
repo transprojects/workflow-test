@@ -30,6 +30,9 @@ ALLOWED_ROOTS = [
     "J:/JOURNAL/downloads",
 ]
 
+# Folders that may be measured (read only, mode "size"). Deleting is still limited to ALLOWED_ROOTS.
+SIZE_ROOTS = ["E:/New_Workflow_Files", "J:/JOURNAL"]
+
 STAGE_RE = re.compile(r"^(FP|REV(\d+)|PMC(\d+)|FIN(\d+))$", re.IGNORECASE)
 
 
@@ -81,6 +84,43 @@ def safe_article_dir(base, pub_id):
     if os.path.basename(base).lower() != pub_id.lower():
         return False
     return any(is_inside(base, r) for r in ALLOWED_ROOTS)
+
+
+def folder_size(path):
+    """(files, bytes) under path; linked folders are not followed."""
+    files, size, todo = 0, 0, [path]
+    while todo:
+        try:
+            with os.scandir(todo.pop()) as entries:
+                for e in entries:
+                    try:
+                        st = e.stat(follow_symlinks=False)
+                        if e.is_symlink() or getattr(st, "st_file_attributes", 0) & 0x400 and e.is_dir():
+                            continue
+                        if e.is_dir(follow_symlinks=False):
+                            todo.append(e.path)
+                        else:
+                            files += 1
+                            size += st.st_size
+                    except OSError:
+                        pass
+        except OSError:
+            pass
+    return files, size
+
+
+def measure_dirs(dirs):
+    """dirs: [{"key": "p", "path": "..."}] -> {"p": {"files": n, "size": n}} (summed per key)."""
+    out = {}
+    for d in dirs:
+        path = os.path.normpath(str(d.get("path") or ""))
+        if not os.path.isdir(path) or not any(is_inside(path, r) for r in SIZE_ROOTS):
+            continue
+        files, size = folder_size(path)
+        t = out.setdefault(str(d.get("key")), {"files": 0, "size": 0})
+        t["files"] += files
+        t["size"] += size
+    return out
 
 
 def plan_article(art):
@@ -181,6 +221,9 @@ def delete_article(art):
 def main():
     try:
         req = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+        if req.get("mode") == "size":
+            print(json.dumps({"ok": True, "sizes": measure_dirs(req.get("dirs", []))}))
+            return
         run = {"dryrun": plan_article, "delete": delete_article}[req["mode"]]
     except (ValueError, KeyError) as ex:
         print(json.dumps({"ok": False, "error": "Bad request: %s" % ex}))
