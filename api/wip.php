@@ -19,7 +19,7 @@
  *   PMC  articles whose stage is PMC*, same rules (due = due date of the latest revision, i.e. the PMC round)
  *   JSTAGE  articles whose stage is JSTAGE*, same rules (due = due date of the latest revision, i.e. the JSTAGE round)
  *   ISS  volume issues not Delivery / Client Review / Completed                 due = issue due date   (department filter does not apply, as before)
- * Columns: "overdue" = everything open that was due before the range start (up to yesterday), leaving out articles on Hold;  one column per day from today to the end of the range;
+ * Columns: "overdue" = everything open that was due before today (whatever the range), leaving out Hold, Query, Delivery and With Drawn, as in Current Work;  one column per day from today to the end of the range;
  *          "total" = due anywhere in the range.
  * ========================================================================== */
 
@@ -45,19 +45,18 @@ function wip_matrix($custs, $dept, $from, $to)
     $today = date('Y-m-d');
     $yest = date('Y-m-d', strtotime('-1 day'));
     $qEnd = $to > $yest ? $to : $yest;                       // (kept for the day columns / range total)
-    $qFrom = '2000-01-01';                                   // "overdue" = everything open that fell due BEFORE the range start, however old
-    $odEnd = date('Y-m-d', strtotime($from . ' -1 day'));   // last day counted as overdue: the day before the range, never later than yesterday
-    if ($odEnd > $yest) { $odEnd = $yest; }
+    $qFrom = '2000-01-01';                                   // "overdue" = everything open that fell due BEFORE today, however old
+    $odEnd = $yest;                                          // last day counted as overdue
     $cA = cust_sql_str('wd', $custs);
     $cI = cust_sql_int('vi', $custs);
     $dA = dept_sql($dept);
 
     $parts = array();
-    if (rs_row_enabled('FP')) $parts[] = "SELECT 'FP' AS stg, wd.due_dt AS d, COUNT(*) AS c, SUM(wd.status = 'Hold') AS h
+    if (rs_row_enabled('FP')) $parts[] = "SELECT 'FP' AS stg, wd.due_dt AS d, COUNT(*) AS c, SUM(wd.status IN ('Hold','Query','Delivery','With Drawn')) AS h
                 FROM inw_inward_dtl wd
                 WHERE wd.due_dt BETWEEN '$qFrom' AND '$qEnd' AND wd.stage = 'FP' AND wd.status <> 'Client Review' $cA $dA
                 GROUP BY wd.due_dt";
-    $parts[] = "SELECT IF(LEFT(wd.stage,3) = 'REV', 'REV', 'FIN') AS stg, r.due_date AS d, COUNT(DISTINCT wd.id) AS c, COUNT(DISTINCT IF(wd.status = 'Hold', wd.id, NULL)) AS h
+    $parts[] = "SELECT IF(LEFT(wd.stage,3) = 'REV', 'REV', 'FIN') AS stg, r.due_date AS d, COUNT(DISTINCT wd.id) AS c, COUNT(DISTINCT IF(wd.status IN ('Hold','Query','Delivery','With Drawn'), wd.id, NULL)) AS h
                 FROM inw_inward_dtl wd
                 JOIN adm_journals j ON j.j_id = wd.j_id
                 JOIN inw_revisions_dtl r ON r.inw_id = wd.id
@@ -66,7 +65,7 @@ function wip_matrix($custs, $dept, $from, $to)
                   AND r.created_on > '2023-01-01' AND r.due_date BETWEEN '$qFrom' AND '$qEnd'
                   AND NOT EXISTS (SELECT 1 FROM inw_revisions_dtl x WHERE x.inw_id = r.inw_id AND x.r_id > r.r_id) $cA $dA
                 GROUP BY stg, r.due_date";
-    if (rs_row_enabled('PMC')) $parts[] = "SELECT 'PMC' AS stg, r.due_date AS d, COUNT(DISTINCT wd.id) AS c, COUNT(DISTINCT IF(wd.status = 'Hold', wd.id, NULL)) AS h
+    if (rs_row_enabled('PMC')) $parts[] = "SELECT 'PMC' AS stg, r.due_date AS d, COUNT(DISTINCT wd.id) AS c, COUNT(DISTINCT IF(wd.status IN ('Hold','Query','Delivery','With Drawn'), wd.id, NULL)) AS h
                 FROM inw_inward_dtl wd
                 JOIN adm_journals j ON j.j_id = wd.j_id
                 JOIN inw_revisions_dtl r ON r.inw_id = wd.id
@@ -75,7 +74,7 @@ function wip_matrix($custs, $dept, $from, $to)
                   AND r.created_on > '2023-01-01' AND r.due_date BETWEEN '$qFrom' AND '$qEnd'
                   AND NOT EXISTS (SELECT 1 FROM inw_revisions_dtl x WHERE x.inw_id = r.inw_id AND x.r_id > r.r_id) $cA $dA
                 GROUP BY r.due_date";
-    if (rs_row_enabled('JSTAGE')) $parts[] = "SELECT 'JSTAGE' AS stg, r.due_date AS d, COUNT(DISTINCT wd.id) AS c, COUNT(DISTINCT IF(wd.status = 'Hold', wd.id, NULL)) AS h
+    if (rs_row_enabled('JSTAGE')) $parts[] = "SELECT 'JSTAGE' AS stg, r.due_date AS d, COUNT(DISTINCT wd.id) AS c, COUNT(DISTINCT IF(wd.status IN ('Hold','Query','Delivery','With Drawn'), wd.id, NULL)) AS h
                 FROM inw_inward_dtl wd
                 JOIN adm_journals j ON j.j_id = wd.j_id
                 JOIN inw_revisions_dtl r ON r.inw_id = wd.id
@@ -84,7 +83,7 @@ function wip_matrix($custs, $dept, $from, $to)
                   AND r.created_on > '2023-01-01' AND r.due_date BETWEEN '$qFrom' AND '$qEnd'
                   AND NOT EXISTS (SELECT 1 FROM inw_revisions_dtl x WHERE x.inw_id = r.inw_id AND x.r_id > r.r_id) $cA $dA
                 GROUP BY r.due_date";
-    if (rs_row_enabled('ISS')) $parts[] = "SELECT 'ISS' AS stg, vi.due_date AS d, COUNT(DISTINCT vi.vi_id) AS c, SUM(vi.status = 'Hold') AS h
+    if (rs_row_enabled('ISS')) $parts[] = "SELECT 'ISS' AS stg, vi.due_date AS d, COUNT(DISTINCT vi.vi_id) AS c, SUM(vi.status IN ('Hold','Query','Delivery','With Drawn')) AS h
                 FROM inw_volume_issues vi
                 JOIN adm_journals j ON j.j_cust_id = vi.cust_id AND j.j_id = vi.j_id
                 WHERE vi.status NOT IN ('Delivery','Client Review','Completed') AND vi.due_date BETWEEN '$qFrom' AND '$qEnd' $cI
@@ -93,7 +92,7 @@ function wip_matrix($custs, $dept, $from, $to)
     $res = q(implode(' UNION ALL ', $parts));
 
     $by = array('FP' => array(), 'REV' => array(), 'FIN' => array(), 'PMC' => array(), 'JSTAGE' => array(), 'ISS' => array());
-    $hold = array('FP' => array(), 'REV' => array(), 'FIN' => array(), 'PMC' => array(), 'JSTAGE' => array(), 'ISS' => array());   // articles on Hold: not counted as overdue
+    $hold = array('FP' => array(), 'REV' => array(), 'FIN' => array(), 'PMC' => array(), 'JSTAGE' => array(), 'ISS' => array());   // Hold / Query / Delivery / With Drawn: not counted as overdue
     while ($r = $res->fetch_assoc()) { $by[$r['stg']][$r['d']] = (int)$r['c']; $hold[$r['stg']][$r['d']] = (int)$r['h']; }
 
     $days = array();
@@ -112,7 +111,7 @@ function wip_matrix($custs, $dept, $from, $to)
         $rows[$s] = array('prev' => $prev, 'counts' => $counts, 'total' => $range);
         $tot_prev += $prev; $tot_range += $range;
     }
-    return array('today' => $today, 'overdue_range' => array('before' => $from, 'to' => $odEnd),
+    return array('today' => $today, 'overdue_range' => array('before' => $today, 'to' => $odEnd),
                  'days' => $days, 'rows' => $rows, 'totals' => array('prev' => $tot_prev, 'per_day' => $per_day, 'grand' => $tot_range));
 }
 
@@ -122,7 +121,7 @@ function detail_union($custs, $dept, $from, $to, $stage)
     $cA = cust_sql_str('wd', $custs);
     $cI = cust_sql_int('vi', $custs);
     $dA = dept_sql($dept);
-    if (!empty($_REQUEST['over'])) { $dA .= " AND wd.status <> 'Hold'"; $cI .= " AND vi.status <> 'Hold'"; }   // overdue list: articles on Hold are left out, as in the overdue count
+    if (!empty($_REQUEST['over'])) { $dA .= " AND wd.status NOT IN ('Hold','Query','Delivery','With Drawn')"; $cI .= " AND vi.status NOT IN ('Hold','Query','Delivery','With Drawn')"; }   // overdue list: the same statuses are left out, as in the overdue count
     $want = function ($s) use ($stage) { return ($stage === 'ALL' || $stage === $s) && rs_row_enabled($s); };   // only the stages in $report_stage_types
     $parts = array();
     $common = "wd.id AS id, 'A' AS kind, wd.pub_id AS ref, c.cust_name AS customer, j.j_code AS j_code, j.j_name AS j_name, wd.volume_folder AS folder,

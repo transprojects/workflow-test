@@ -195,7 +195,7 @@ if (isset($_GET['wcust_id']) || isset($_GET['date_wise']) || isset($_GET['wgetac
   /* what a drawer bucket means as a due-date window */
   function bucketWindow(b) {
     var r = range();
-    if (b === 'over') { var e = iso(addDays(new Date(r.from + 'T00:00:00'), -1)); if (e > yestIso) { e = yestIso; } return { from: e, to: e, over: 1 }; }
+    if (b === 'over') { return { from: yestIso, to: yestIso, over: 1 }; }
     if (b === 'range') { return { from: r.from, to: r.to }; }
     return { from: b, to: b };
   }
@@ -273,15 +273,15 @@ if (isset($_GET['wcust_id']) || isset($_GET['date_wise']) || isset($_GET['wgetac
     var d = S.data, html = '';
     STAGES.forEach(function (s) {
       var r = d.rows[s.k];
-      html += '<button type="button" class="ifx-stat" data-open="' + s.k + '" data-bucket="range" style="--c:' + s.c + '"><div class="top"><i class="fa ' + s.ic + '"></i>' + s.name + '</div><b data-n="' + r.total + '">0</b><div class="delta">' + overdueChip(r.prev) + 'in range</div></button>';
+      html += '<button type="button" class="ifx-stat" data-open="' + s.k + '" data-bucket="range" style="--c:' + s.c + '"><div class="top"><i class="fa ' + s.ic + '"></i>' + s.name + '</div><b data-n="' + r.total + '">0</b><div class="delta">' + overdueChip(r.prev) + 'before today</div></button>';
     });
-    html += '<button type="button" class="ifx-stat" data-open="ALL" data-bucket="range" style="--c:#14304a"><div class="top"><i class="fa fa-tasks"></i>Total in progress</div><b data-n="' + d.totals.grand + '">0</b><div class="delta">' + overdueChip(d.totals.prev) + 'in range</div></button>';
+    html += '<button type="button" class="ifx-stat" data-open="ALL" data-bucket="range" style="--c:#14304a"><div class="top"><i class="fa fa-tasks"></i>Total in progress</div><b data-n="' + d.totals.grand + '">0</b><div class="delta">' + overdueChip(d.totals.prev) + 'before today</div></button>';
     var box = $('#ifxStats'); box.innerHTML = html;
     [].forEach.call(box.querySelectorAll('b[data-n]'), function (b) { countUp(b, +b.getAttribute('data-n')); });
   }
   function renderHint() {
     var d = S.data, r = range(), parts = [];
-    parts.push('<b>Overdue</b> = still open and due before ' + fmtLong(r.from) + ', excluding articles on Hold');
+    parts.push('<b>Overdue</b> = still open and due before today, excluding Hold, Query, Delivery and With Drawn');
     parts.push('<b style="color:var(--navy)">Total</b> = everything due between ' + fmtLong(r.from) + ' and ' + fmtLong(r.to));
     var dn = deptName(); if (dn) { parts.push('department ' + esc(dn) + ' (issues are not split by department)'); }
     $('#ifxHint').innerHTML = parts.join(' &middot; ') + '.';
@@ -386,7 +386,7 @@ if (isset($_GET['wcust_id']) || isset($_GET['date_wise']) || isset($_GET['wgetac
     if (dr.bucket === 'over') { what = 'Overdue'; } else if (isDay(dr.bucket)) { what = 'Due ' + fmtLong(dr.bucket); } else { what = 'Due in range'; }
     $('#ifxDTitle').textContent = STAGE_NAME[dr.stage] + ' · ' + what;
     var sub = [custName()]; if (deptName()) { sub.push(deptName()); }
-    if (!isDay(dr.bucket)) { sub.push(fmtLong(w.from) + (w.from === w.to ? '' : ' – ' + fmtLong(w.to))); }
+    if (dr.bucket === 'over') { sub.push('Due before today'); } else if (!isDay(dr.bucket)) { sub.push(fmtLong(w.from) + (w.from === w.to ? '' : ' – ' + fmtLong(w.to))); }
     $('#ifxDSub').textContent = sub.join(' · ');
     $('#ifxDCnt').textContent = total == null ? '...' : nf(total);
     dayNav();
