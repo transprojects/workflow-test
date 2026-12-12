@@ -4,9 +4,11 @@ date_default_timezone_set('Asia/Kolkata');
 /* Articles > "Stage Folder Cleanup": Customer > Journal > FIN articles > Dry run > Delete.
  * The folder work is done by python-scripts/stage_cleanup/stage_cleanup.py (keeps the current FIN stage and the one before it).
  * Every dry run and delete is written to inw_stage_cleanup_log. Table + menu: sql/2026-12-12_stage_cleanup.sql.
+ * A run carries on if the user leaves the page: progress is kept in a file in the temp folder (one per user) and the page polls it.
  * Python 3: C:\Windows\py.exe as the other pages do, else searched on the PATH and in the usual install folders; set the environment variable WF_PYTHON if it is elsewhere. */
 
 const SC_MAX = 100;   // articles per run
+const SC_CHUNK = 5;   // articles handed to Python at a time; progress is saved after each chunk
 
 $e = function ($s) { return htmlspecialchars((string)$s, ENT_QUOTES); };
 $q = function ($v) use ($db) { return $db->real_escape_string((string)$v); };
@@ -77,8 +79,9 @@ function sc_find_python(&$tried) {
 }
 
 function sc_python($payload) {
+	static $py = null;                           // looked for once per request
 	$tried = '';
-	$py = sc_find_python($tried);
+	if ($py === null) { $py = sc_find_python($tried); }
 	if ($py === null) {
 		error_log('stage_cleanup: Python 3 not found. ' . $tried);
 		return array('ok' => false, 'error' => 'Python 3 was not found on this server. Install it for all users, or set WF_PYTHON to the full path of python.exe. ' . mb_substr($tried, 0, 200));
@@ -92,6 +95,33 @@ function sc_python($payload) {
 	return $res;
 }
 
+/* ---------- the run of this user: <file>.json = progress and result, <file>.lock = held while it is running ---------- */
+function sc_job_file($user) { return sys_get_temp_dir() . '/wf_stage_cleanup_' . sha1(__DIR__ . '|' . $user); }
+function sc_job_save($file, $job) {
+	$job['updated'] = time();
+	file_put_contents($file . '.json', json_encode($job, JSON_PARTIAL_OUTPUT_ON_ERROR), LOCK_EX);
+}
+function sc_job_load($file) {
+	$h = @fopen($file . '.json', 'rb');
+	if (!$h) { return null; }
+	flock($h, LOCK_SH);
+	$job = json_decode((string)stream_get_contents($h), true);
+	flock($h, LOCK_UN); fclose($h);
+	return $job ? $job : null;
+}
+function sc_job_running($file) {
+	$h = @fopen($file . '.lock', 'c');
+	if (!$h) { return false; }
+	$free = flock($h, LOCK_EX | LOCK_NB);
+	if ($free) { flock($h, LOCK_UN); }
+	fclose($h);
+	return !$free;
+}
+/* a finished dry run can be deleted from for 30 minutes, once */
+function sc_job_can_delete($job) {
+	return $job && $job['mode'] === 'dryrun' && $job['state'] === 'done' && $job['approved'] && time() - $job['finished'] <= 1800;
+}
+
 /* ---------- AJAX ---------- */
 if (isset($_POST['action'])) {
 	while (ob_get_level() > 0) { ob_end_clean(); }
@@ -99,6 +129,23 @@ if (isset($_POST['action'])) {
 	$out = function ($a) { echo json_encode($a); exit; };
 	if (!isset($_POST['token']) || !hash_equals($_SESSION['sc_token'], (string)$_POST['token'])) { $out(array('ok' => false, 'error' => 'Page expired. Reload and try again.')); }
 	$action = $_POST['action'];
+	$file = sc_job_file($me['user_name']);
+
+	if ($action === 'status') {
+		session_write_close();
+		$job = sc_job_load($file);
+		if ($job && $job['state'] === 'running' && !sc_job_running($file)) {
+			$job = sc_job_load($file);                        // it may have just finished
+			if ($job && $job['state'] === 'running') { $job['state'] = 'error'; $job['error'] = 'The run stopped before it finished. Check Recent activity.'; }
+		}
+		if ($job) {
+			$job['can_delete'] = sc_job_can_delete($job);
+			$job['planned'] = array_map('intval', array_keys($job['approved']));
+			$job['age'] = time() - $job['updated'];
+			unset($job['approved']);
+		}
+		$out(array('ok' => true, 'job' => $job));
+	}
 
 	if ($action === 'journals') {
 		$rows = array();
@@ -121,61 +168,80 @@ if (isset($_POST['action'])) {
 	}
 
 	if ($action === 'dryrun' || $action === 'delete') {
-		@set_time_limit(600);
+		$jobId = isset($_POST['job']) ? (string)$_POST['job'] : '';
+		if (!preg_match('/^[a-f0-9]{16}$/', $jobId)) { $out(array('ok' => false, 'error' => 'Page expired. Reload and try again.')); }
 		$ids = isset($_POST['ids']) && is_array($_POST['ids']) ? array_unique(array_filter(array_map('intval', $_POST['ids']))) : array();
 		if (!$ids) { $out(array('ok' => false, 'error' => 'Select at least one article.')); }
 		if (count($ids) > SC_MAX) { $out(array('ok' => false, 'error' => 'Select at most ' . SC_MAX . ' articles per run.')); }
 
+		$lock = fopen($file . '.lock', 'c');
+		if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) { $out(array('ok' => false, 'error' => 'A run is already in progress. Wait for it to finish.')); }
+
 		/* delete only what this user's last dry run listed */
-		$plan = isset($_SESSION['sc_plan']) ? $_SESSION['sc_plan'] : null;
+		$plan = array();
 		if ($action === 'delete') {
-			if (!$plan || !isset($_POST['batch']) || $plan['batch'] !== $_POST['batch'] || time() - $plan['at'] > 1800) { $out(array('ok' => false, 'error' => 'Run the dry run again before deleting.')); }
+			$prev = sc_job_load($file);
+			if (!sc_job_can_delete($prev) || !isset($_POST['batch']) || $prev['batch'] !== $_POST['batch']) { $out(array('ok' => false, 'error' => 'Run the dry run again before deleting.')); }
 			if (!isset($_POST['confirm']) || trim($_POST['confirm']) !== 'DELETE') { $out(array('ok' => false, 'error' => 'Type DELETE to confirm.')); }
-			$ids = array_intersect($ids, array_keys($plan['folders']));
-			unset($_SESSION['sc_plan']);
-			$GLOBALS['sc_downloads'] = $plan['downloads'];
+			$plan = $prev['approved'];
+			$ids = array_intersect($ids, array_keys($plan));
+			$GLOBALS['sc_downloads'] = $prev['downloads'];
 		} else {
 			$GLOBALS['sc_downloads'] = !empty($_POST['downloads']);
 		}
 
-		$info = array(); $send = array();
+		$info = array();
 		$r = $ids ? $db->query("SELECT id, pub_id, cust_id, j_id, stage, work_dir, volume_folder, issueorgroup_folder FROM inw_inward_dtl WHERE id IN (" . implode(',', $ids) . ")") : null;
-		while ($r && ($a = $r->fetch_assoc())) {
-			$info[(int)$a['id']] = $a;
-			$send[] = array('id' => (int)$a['id'], 'pub_id' => $a['pub_id'], 'stage' => $a['stage'], 'bases' => sc_bases($a),
-				'approved' => $action === 'delete' ? $plan['folders'][(int)$a['id']] : array());
-		}
-		if (!$send) { $out(array('ok' => false, 'error' => 'No article to process.')); }
-		session_write_close();                       // do not block the user's other pages while files are scanned
-		$res = sc_python(array('mode' => $action, 'articles' => $send));
-		if (empty($res['ok'])) { $out($res); }
+		while ($r && ($a = $r->fetch_assoc())) { $info[(int)$a['id']] = $a; }
+		if (!$info) { $out(array('ok' => false, 'error' => 'No article to process.')); }
 
-		$batch = bin2hex(random_bytes(8));
+		session_write_close();                       // do not block the user's other pages
+		ignore_user_abort(true);                     // carry on when the page is left or reloaded
+
 		$mode = $action === 'delete' ? 'DELETE' : 'DRYRUN';
-		$approved = array(); $logError = '';
-		foreach ($res['articles'] as &$x) {
-			$a = $info[(int)$x['id']];
-			$x['pub_id'] = $a['pub_id']; $x['stage'] = $a['stage'];
-			$lines = $x['folders'] ? $x['folders'] : array(array('stage' => '', 'path' => '', 'files' => 0, 'size' => 0, 'action' => 'skip'));
-			foreach ($lines as $f) {
-				if ($f['action'] === 'keep') { $result = 'kept'; }
-				elseif (!empty($f['result'])) { $result = $f['result']; }
-				elseif ($f['action'] === 'delete' && $x['status'] === 'ready') { $result = 'would delete'; $approved[(int)$x['id']][] = $f['path']; }
-				else { $result = 'skipped'; }
-				$msg = !empty($f['note']) ? $f['note'] : $x['message'];
-				if (!$db->query("INSERT INTO inw_stage_cleanup_log (batch_id, mode, a_id, pub_id, cust_id, j_id, current_stage, stage_folder, folder_path, file_count, size_bytes, result, message, done_by, done_on) VALUES ('"
-					. $batch . "', '" . $mode . "', " . (int)$x['id'] . ", '" . $q($a['pub_id']) . "', " . (int)$a['cust_id'] . ", " . (int)$a['j_id'] . ", '" . $q($a['stage']) . "', '" . $q($f['stage']) . "', '"
-					. $q($f['path']) . "', " . (int)$f['files'] . ", " . sprintf('%.0f', $f['size']) . ", '" . $q($result) . "', '" . $q(mb_substr((string)$msg, 0, 300)) . "', '" . $q($me['user_name']) . "', NOW())")) {
-					$logError = 'The log could not be written: ' . $db->error;
-				}
+		$job = array('batch' => $jobId, 'mode' => $action, 'state' => 'running', 'total' => count($info), 'done' => 0, 'articles' => array(),
+			'approved' => array(), 'downloads' => $GLOBALS['sc_downloads'], 'log_error' => '', 'error' => '', 'finished' => 0);
+		sc_job_save($file, $job);                    // this also uses up the dry run a delete was made from
+		register_shutdown_function(function () use (&$job, $file) {
+			if ($job['state'] === 'running') { $job['state'] = 'error'; $job['error'] = 'The run stopped before it finished. Check Recent activity.'; sc_job_save($file, $job); }
+		});
+
+		foreach (array_chunk($info, SC_CHUNK) as $chunk) {
+			@set_time_limit(600);
+			$send = array();
+			foreach ($chunk as $a) {
+				$send[] = array('id' => (int)$a['id'], 'pub_id' => $a['pub_id'], 'stage' => $a['stage'], 'bases' => sc_bases($a),
+					'approved' => $action === 'delete' ? $plan[(int)$a['id']] : array());
 			}
+			$res = sc_python(array('mode' => $action, 'articles' => $send));
+			if (empty($res['ok'])) { $job['state'] = 'error'; $job['error'] = $res['error']; break; }
+
+			foreach ($res['articles'] as $x) {
+				$a = $info[(int)$x['id']];
+				$x['pub_id'] = $a['pub_id']; $x['stage'] = $a['stage'];
+				$lines = $x['folders'] ? $x['folders'] : array(array('stage' => '', 'path' => '', 'files' => 0, 'size' => 0, 'action' => 'skip'));
+				foreach ($lines as $f) {
+					if ($f['action'] === 'keep') { $result = 'kept'; }
+					elseif (!empty($f['result'])) { $result = $f['result']; }
+					elseif ($f['action'] === 'delete' && $x['status'] === 'ready') { $result = 'would delete'; $job['approved'][(int)$x['id']][] = $f['path']; }
+					else { $result = 'skipped'; }
+					$msg = !empty($f['note']) ? $f['note'] : $x['message'];
+					if (!$db->query("INSERT INTO inw_stage_cleanup_log (batch_id, mode, a_id, pub_id, cust_id, j_id, current_stage, stage_folder, folder_path, file_count, size_bytes, result, message, done_by, done_on) VALUES ('"
+						. $jobId . "', '" . $mode . "', " . (int)$x['id'] . ", '" . $q($a['pub_id']) . "', " . (int)$a['cust_id'] . ", " . (int)$a['j_id'] . ", '" . $q($a['stage']) . "', '" . $q($f['stage']) . "', '"
+						. $q($f['path']) . "', " . (int)$f['files'] . ", " . sprintf('%.0f', $f['size']) . ", '" . $q($result) . "', '" . $q(mb_substr((string)$msg, 0, 300)) . "', '" . $q($me['user_name']) . "', NOW())")) {
+						$job['log_error'] = 'The log could not be written: ' . $db->error;
+					}
+				}
+				$job['articles'][] = $x;
+			}
+			$job['done'] += count($chunk);
+			sc_job_save($file, $job);
 		}
-		unset($x);
-		if ($action === 'dryrun') {
-			@session_start();
-			$_SESSION['sc_plan'] = array('batch' => $batch, 'at' => time(), 'folders' => $approved, 'downloads' => $GLOBALS['sc_downloads']);
-		}
-		$out(array('ok' => true, 'batch' => $batch, 'articles' => $res['articles'], 'log_error' => $logError));
+		if ($job['state'] === 'running') { $job['state'] = 'done'; }
+		$job['finished'] = time();
+		sc_job_save($file, $job);
+		flock($lock, LOCK_UN); fclose($lock);
+		$out($job['state'] === 'done' ? array('ok' => true, 'batch' => $jobId) : array('ok' => false, 'error' => $job['error']));
 	}
 	$out(array('ok' => false, 'error' => 'Unknown request.'));
 }
@@ -251,6 +317,10 @@ $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (f
     </div>
     <div class="af-card sc-card" id="sc-result" hidden>
       <h2 id="sc-rtitle"></h2>
+      <div id="sc-prog" hidden style="margin-bottom:10px;">
+        <progress id="sc-bar" max="100" value="0" style="width:100%;height:14px;"></progress>
+        <div class="sc-msg">The run continues on the server. You can leave this page and come back to see the status.</div>
+      </div>
       <div class="sc-scroll"><table class="sc-tbl">
         <thead><tr><th>Article ID</th><th>Stage</th><th>Folders (red = delete, green = keep)</th><th>Result</th></tr></thead>
         <tbody id="sc-plan"></tbody>
@@ -293,7 +363,7 @@ $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (f
       .then(function (j) { if (!j.ok) { throw new Error(j.error || 'Request failed.'); } return j; });
   }
   function ticked() { return Array.prototype.map.call(document.querySelectorAll('#sc-rows input:checked'), function (c) { return c.value; }); }
-  function clearPlan() { batch = ''; planned = []; $id('sc-result').hidden = true; $id('sc-word').value = ''; }
+  function clearPlan() { if (busy) { return; } batch = ''; planned = []; $id('sc-result').hidden = true; $id('sc-word').value = ''; }
   function refresh() {
     var n = ticked().length;
     var rows = document.querySelectorAll('#sc-rows input'), total = rows.length;
@@ -338,7 +408,8 @@ $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (f
   $id('sc-dl').onchange = function () { clearPlan(); refresh(); };
   $id('sc-word').oninput = refresh;
 
-  function show(d, deleted) {
+  function show(d) {
+    var deleted = d.mode === 'delete', running = d.state === 'running';
     var tb = $id('sc-plan'), folders = 0, bytes = 0; tb.textContent = ''; planned = [];
     d.articles.forEach(function (a) {
       var tr = el('tr'), cell = el('td');
@@ -356,22 +427,45 @@ $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (f
       res.appendChild(el('div', a.message, 'sc-msg')); tr.appendChild(res); tb.appendChild(tr);
       if (a.status === 'ready') { planned.push(a.id); }
     });
-    var t = $id('sc-rtitle'); t.textContent = deleted ? '3. Deleted' : '2. Dry run - nothing has been deleted yet';
+    var count = d.done + ' of ' + d.total + ' articles';
+    var t = $id('sc-rtitle');
+    t.textContent = running ? (deleted ? 'Deleting: ' : 'Dry run: ') + count + ' done'
+      : d.state === 'error' ? (deleted ? 'Delete' : 'Dry run') + ' stopped after ' + count
+      : deleted ? '3. Deleted' : '2. Dry run - nothing has been deleted yet';
     t.appendChild(el('span', folders + ' folder(s), ' + size(bytes)));
-    batch = !deleted && planned.length ? d.batch : '';
+    $id('sc-prog').hidden = !running; $id('sc-bar').max = d.total || 1; $id('sc-bar').value = d.done;
+    planned = d.can_delete ? d.planned : [];
+    batch = d.can_delete ? d.batch : '';
     $id('sc-confirm').hidden = !batch; $id('sc-word').value = ''; $id('sc-result').hidden = false;
-    err(d.log_error);
+    err(d.state === 'error' ? d.error : d.log_error);
   }
-  function run(btn, data, deleted) {
-    var html = btn.innerHTML; busy = true; btn.textContent = 'Working...'; err(''); refresh();
-    post(data).then(function (d) { show(d, deleted); }).catch(function (x) { clearPlan(); err(x.message || 'Could not reach the server.'); })
-      .then(function () { busy = false; btn.innerHTML = html; refresh(); });
+  /* the run lives on the server: the request starts it, the page only reads its saved progress */
+  var waiting = '', seen = false, timer = null, label = $id('sc-dry').innerHTML;
+  function setBusy(on) { busy = on; if (on) { $id('sc-dry').textContent = 'Working...'; } else { $id('sc-dry').innerHTML = label; } refresh(); }
+  function poll(ms) { clearTimeout(timer); timer = setTimeout(watch, ms); }
+  function watch() {
+    post({ action: 'status' }).then(function (d) {
+      var j = d.job;
+      if (waiting && (!j || j.batch !== waiting)) { poll(1500); return; }       // not started yet
+      if (!j || (!waiting && j.state !== 'running' && j.age > 86400)) { return; }
+      seen = true;
+      show(j);
+      if (j.state === 'running') { waiting = j.batch; setBusy(true); poll(3000); return; }
+      waiting = ''; setBusy(false);
+    }).catch(function () { poll(5000); });
   }
-  $id('sc-dry').onclick = function () { clearPlan(); run(this, { action: 'dryrun', ids: ticked(), downloads: $id('sc-dl').checked ? 1 : '' }, false); };
-  $id('sc-go').onclick = function () {
-    var data = { action: 'delete', ids: planned, batch: batch, confirm: $id('sc-word').value };
-    batch = ''; run(this, data, true);
-  };
+  function start(data) {
+    var id = Array.prototype.map.call(crypto.getRandomValues(new Uint8Array(8)), function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+    data.job = id; clearPlan(); err(''); waiting = id; seen = false; setBusy(true);
+    post(data).then(function () { poll(0); }).catch(function (x) {
+      if (waiting !== id || seen) { return; }                                   // once started, the saved progress is what counts
+      waiting = ''; clearTimeout(timer); setBusy(false); err(x.message || 'Could not reach the server.');
+    });
+    poll(1000);
+  }
+  $id('sc-dry').onclick = function () { start({ action: 'dryrun', ids: ticked(), downloads: $id('sc-dl').checked ? 1 : '' }); };
+  $id('sc-go').onclick = function () { start({ action: 'delete', ids: planned, batch: batch, confirm: $id('sc-word').value }); };
+  watch();
 })();
 </script>
 <?php echo footer(); ?>
