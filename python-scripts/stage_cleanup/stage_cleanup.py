@@ -1,10 +1,11 @@
-"""Old stage-folder cleanup for REV and FIN articles (used by stage_cleanup.php).
+"""Old stage-folder cleanup for REV, PMC and FIN articles (used by stage_cleanup.php).
 
 Keeps the article's current stage and the stage folder just before it, deletes the older ones:
     current FIN1, folders FP REV1 REV2 REV3 REV4 FIN1  ->  delete FP REV1 REV2 REV3, keep REV4 FIN1
     current FIN2, folders FP REV1 FIN1 FIN2            ->  delete FP REV1,           keep FIN1 FIN2
     current REV3, folders FP REV1 REV2 REV3            ->  delete FP REV1,           keep REV2 REV3
-Only folders named FP, REV<n> or FIN<n> directly inside the article folder are ever touched.
+Stage order: FP < REV<n> < PMC<n> < FIN<n>.
+Only folders named FP, REV<n>, PMC<n> or FIN<n> directly inside the article folder are ever touched.
 
 Input  (stdin, JSON):  {"mode": "dryrun" | "delete",
                         "articles": [{"id": 1, "pub_id": "X", "stage": "FIN1", "bases": ["<article folder>", ...],
@@ -29,11 +30,11 @@ ALLOWED_ROOTS = [
     "J:/JOURNAL/downloads",
 ]
 
-STAGE_RE = re.compile(r"^(FP|REV(\d+)|FIN(\d+))$", re.IGNORECASE)
+STAGE_RE = re.compile(r"^(FP|REV(\d+)|PMC(\d+)|FIN(\d+))$", re.IGNORECASE)
 
 
 def rank(name):
-    """Position of a stage folder in the life of an article: FP < REV1.. < FIN1.."""
+    """Position of a stage folder in the life of an article: FP < REV1.. < PMC1.. < FIN1.."""
     m = STAGE_RE.match(name or "")
     if not m:
         return None
@@ -41,6 +42,8 @@ def rank(name):
         return (1, int(m.group(2)))
     if m.group(3) is not None:
         return (2, int(m.group(3)))
+    if m.group(4) is not None:
+        return (3, int(m.group(4)))
     return (0, 0)
 
 
@@ -89,8 +92,8 @@ def plan_article(art):
     if not pub_id or pub_id in (".", "..") or re.search(r'[\\/:*?"<>|]', pub_id):
         res["message"] = "Article ID cannot be used as a folder name."
         return res
-    if not re.match(r"^(REV|FIN)\d+$", stage):
-        res["message"] = "Current stage is %s; only REV and FIN stages are cleaned." % (stage or "empty")
+    if not re.match(r"^(REV|PMC|FIN)\d+$", stage):
+        res["message"] = "Current stage is %s; only REV, PMC and FIN stages are cleaned." % (stage or "empty")
         return res
 
     bases = [b for b in art.get("bases", []) if os.path.isdir(b)]

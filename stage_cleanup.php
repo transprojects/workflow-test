@@ -1,7 +1,7 @@
 <?php include "includes/includes.php";
 date_default_timezone_set('Asia/Kolkata');
 
-/* Articles > "Stage Folder Cleanup": Customer > Journal > REV / FIN articles > Dry run > Delete.
+/* Articles > "Stage Folder Cleanup": Customer > Journal > REV / PMC / FIN articles > Dry run > Delete.
  * The folder work is done by python-scripts/stage_cleanup/stage_cleanup.py (keeps the current stage and the one before it).
  * Every dry run and delete is written to inw_stage_cleanup_log. Table + menu: sql/2026-12-12_stage_cleanup.sql.
  * A run carries on if the user leaves the page: progress is kept in a file in the temp folder (one per user) and the page polls it.
@@ -156,7 +156,7 @@ if (isset($_POST['action'])) {
 
 	if ($action === 'articles') {
 		$cust = (int)$_POST['cust_id']; $jour = (int)$_POST['j_id'];
-		$where = "i.cust_id = '" . $cust . "' AND i.j_id = " . $jour . " AND i.stage REGEXP '^(REV|FIN)[0-9]+$'";
+		$where = "i.cust_id = '" . $cust . "' AND i.j_id = " . $jour . " AND i.stage REGEXP '^(REV|PMC|FIN)[0-9]+$'";
 		session_write_close();
 
 		/* what the log knows about each copy (production / downloads) of the article at its current stage */
@@ -349,7 +349,7 @@ $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (f
         <div class="af-field" style="min-width:280px;"><label>Journal</label><select class="form-control" id="sc-jour" disabled><option value="">Select journal</option></select></div>
         <div class="af-field search"><label>Search article</label><input class="form-control" type="text" id="sc-find" placeholder="Article ID or title"></div>
       </div>
-      <div class="sc-msg" style="margin-top:8px;">REV and FIN stage articles are listed. The current stage and the stage before it are kept; older FP / REV / FIN folders are deleted.</div>
+      <div class="sc-msg" style="margin-top:8px;">REV, PMC and FIN stage articles are listed. The current stage and the stage before it are kept; older FP / REV / PMC / FIN folders are deleted.</div>
     </div>
   </div></div>
   <div class="af-page" style="padding-top:0;">
@@ -460,9 +460,9 @@ $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (f
         if (a.d.s === 'pending') { c.setAttribute('data-d', '1'); }
         tb.appendChild(tr);
       });
-      if (!d.rows.length) { var tr = el('tr'), td = el('td', 'No REV or FIN stage article in this journal.', 'sc-msg'); td.colSpan = 10; tr.appendChild(td); tb.appendChild(tr); }
+      if (!d.rows.length) { var tr = el('tr'), td = el('td', 'No REV, PMC or FIN stage article in this journal.', 'sc-msg'); td.colSpan = 10; tr.appendChild(td); tb.appendChild(tr); }
       Array.prototype.forEach.call($id('sc-tabs').children, function (b) { b.querySelector('b').textContent = n[b.getAttribute('data-tab')]; });
-      $id('sc-count').textContent = d.rows.length + ' REV / FIN article(s)'; $id('sc-list').hidden = false; filter(); refresh();
+      $id('sc-count').textContent = d.rows.length + ' REV / PMC / FIN article(s)'; $id('sc-list').hidden = false; filter(); refresh();
     }).catch(function (x) { err(x.message); });
   }
   Array.prototype.forEach.call($id('sc-tabs').children, function (b) {
