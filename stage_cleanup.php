@@ -252,6 +252,13 @@ $logs = $db->query("SELECT l.batch_id, l.mode, MAX(l.done_on) AS done_on, MAX(l.
 		SUM(l.result IN ('deleted','would delete')) AS folders, SUM(IF(l.result IN ('deleted','would delete'), l.size_bytes, 0)) AS bytes,
 		SUM(l.result = 'failed') AS failed, SUBSTRING(GROUP_CONCAT(DISTINCT l.pub_id SEPARATOR ', '), 1, 160) AS pubs
 	FROM inw_stage_cleanup_log l GROUP BY l.batch_id, l.mode ORDER BY done_on DESC LIMIT 20");
+/* space on the drive(s) holding the article folders (same roots as ALLOWED_ROOTS in the Python script); instant, nothing is scanned */
+$disks = array();
+foreach (array('E:/New_Workflow_Files', 'J:/JOURNAL') as $root) {
+	if (!@is_dir($root)) { continue; }
+	$total = @disk_total_space($root); $free = @disk_free_space($root);
+	if ($total > 0 && $free !== false) { $disks[] = array('root' => $root, 'total' => $total, 'free' => $free, 'used' => $total - $free); }
+}
 $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (float)$b; while ($b >= 1024 && $i < 4) { $b /= 1024; $i++; } return round($b, 1) . ' ' . $u[$i]; };
 ?>
 <!DOCTYPE html>
@@ -264,6 +271,9 @@ $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (f
   <?php include_once 'includes/modern-ui.php'; include_once 'includes/article-filter-ui.php'; mu_head(); af_head(); ?>
   <style>
     .sc-card{margin-bottom:16px;padding:12px 14px;}
+    .sc-disk{display:flex;gap:22px;align-items:center;flex-wrap:wrap;font-size:13px;}
+    .sc-meter{flex:1;min-width:160px;height:10px;border-radius:10px;background:#eef1f5;overflow:hidden;}
+    .sc-meter i{display:block;height:100%;background:#1e9e61;} .sc-meter i.full{background:#d64545;}
     .sc-card h2{font-size:14px;font-weight:700;color:#14304a;margin:0 0 10px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;}
     .sc-card h2 span{font-size:12px;color:#6b7785;font-weight:600;}
     .sc-scroll{max-height:420px;overflow:auto;border:1px solid #e4e9ef;border-radius:10px;}
@@ -284,6 +294,16 @@ $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (f
   <?php include("includes/top-header.php"); ?>
   <div class="af-page" style="padding-bottom:0;">
     <div class="af-hero"><div><small>Articles</small><h1>Stage Folder Cleanup</h1></div></div>
+<?php foreach ($disks as $d) { $pct = (int)round($d['used'] * 100 / $d['total']); ?>
+    <div class="af-card sc-card sc-disk">
+      <b><?php echo $e($d['root']); ?></b>
+      <span>Used on drive <b><?php echo $e($size($d['used'])); ?></b></span>
+      <span>Free <b class="<?php echo $pct >= 90 ? 'sc-bad' : 'sc-ok'; ?>"><?php echo $e($size($d['free'])); ?></b></span>
+      <span>Total <b><?php echo $e($size($d['total'])); ?></b></span>
+      <span class="sc-meter" title="<?php echo $pct; ?>% used"><i class="<?php echo $pct >= 90 ? 'full' : ''; ?>" style="width:<?php echo $pct; ?>%"></i></span>
+      <span><?php echo $pct; ?>% used</span>
+    </div>
+<?php } ?>
   </div>
   <div class="af-page"><div class="af-wrap">
     <div class="formouter">
