@@ -355,7 +355,7 @@ $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (f
   <div class="af-page" style="padding-top:0;">
     <div class="sc-msg sc-bad" id="sc-err" style="margin-bottom:8px;"></div>
     <div class="af-card sc-card" id="sc-list" hidden>
-      <h2>1. Articles <span id="sc-count"></span></h2>
+      <h2>1. Articles <span id="sc-count"></span> <span id="sc-selhead" class="sc-ok"></span></h2>
       <div class="af-tabs" id="sc-tabs" style="margin-bottom:10px;">
         <button type="button" class="af-tab active" data-tab="pending">Pending <b>0</b></button>
         <button type="button" class="af-tab" data-tab="partly">Partly cleaned <b>0</b></button>
@@ -363,7 +363,7 @@ $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (f
         <button type="button" class="af-tab" data-tab="all">All <b>0</b></button>
       </div>
       <div class="sc-scroll"><table class="sc-tbl">
-        <thead><tr><th><input type="checkbox" id="sc-all" title="Selects the next pending articles (up to <?php echo SC_MAX; ?>)"></th><th>Article ID</th><th>Title</th><th>Stage</th><th>Status</th><th>Received</th><th>Due</th><th>Production</th><th>Downloads</th></tr></thead>
+        <thead><tr><th><input type="checkbox" id="sc-all" title="Selects the next pending articles (up to <?php echo SC_MAX; ?>)"></th><th>S.No</th><th>Article ID</th><th>Title</th><th>Stage</th><th>Status</th><th>Received</th><th>Due</th><th>Production</th><th>Downloads</th></tr></thead>
         <tbody id="sc-rows"></tbody>
       </table></div>
       <div class="sc-bar">
@@ -426,15 +426,19 @@ $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (f
     var rows = document.querySelectorAll('#sc-rows input'), total = rows.length;
     var none = $id('sc-all').checked && !n && total;
     $id('sc-sel').textContent = n ? n + ' of ' + total + ' selected (at most ' + MAX + ' per run)' : (none ? 'Nothing pending in this list - tick the rows to check again' : '');
+    $id('sc-selhead').textContent = n + ' selected';
     $id('sc-dry').disabled = busy || !n || n > MAX;
     $id('sc-go').disabled = busy || !batch || $id('sc-word').value.trim() !== 'DELETE';
   }
   var tab = 'pending';
   function filter() {
-    var t = $id('sc-find').value.toLowerCase();
+    var t = $id('sc-find').value.toLowerCase(), no = 0;
     Array.prototype.forEach.call($id('sc-rows').rows, function (r) {
       var key = r.getAttribute('data-tab');
-      r.hidden = !!key && ((tab !== 'all' && key !== tab) || (!!t && r.textContent.toLowerCase().indexOf(t) < 0));
+      if (!key) { return; }
+      var text = Array.prototype.slice.call(r.cells, 2).map(function (c) { return c.textContent; }).join(' ').toLowerCase();   // not the serial number
+      r.hidden = (tab !== 'all' && key !== tab) || (!!t && text.indexOf(t) < 0);
+      if (!r.hidden) { r.cells[1].textContent = ++no; }                          // numbered as shown: per tab and search
     });
   }
   function copyCell(c) {
@@ -448,7 +452,7 @@ $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (f
       if (jour !== $id('sc-jour').value) { return; }
       var tb = $id('sc-rows'), n = { pending: 0, partly: 0, done: 0, all: d.rows.length }; tb.textContent = ''; $id('sc-all').checked = false;
       d.rows.forEach(function (a) {
-        var tr = el('tr'), td = el('td'), c = el('input'); c.type = 'checkbox'; c.value = a.id; td.appendChild(c); tr.appendChild(td);
+        var tr = el('tr'), td = el('td'), c = el('input'); c.type = 'checkbox'; c.value = a.id; td.appendChild(c); tr.appendChild(td); tr.appendChild(el('td'));
         [a.pub_id, a.title, a.stage, a.status, a.recv, a.due].forEach(function (v) { tr.appendChild(el('td', v || '-')); });
         tr.appendChild(copyCell(a.p)); tr.appendChild(copyCell(a.d));
         tr.setAttribute('data-tab', a.tab); n[a.tab]++;
@@ -456,7 +460,7 @@ $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (f
         if (a.d.s === 'pending') { c.setAttribute('data-d', '1'); }
         tb.appendChild(tr);
       });
-      if (!d.rows.length) { var tr = el('tr'), td = el('td', 'No REV or FIN stage article in this journal.', 'sc-msg'); td.colSpan = 9; tr.appendChild(td); tb.appendChild(tr); }
+      if (!d.rows.length) { var tr = el('tr'), td = el('td', 'No REV or FIN stage article in this journal.', 'sc-msg'); td.colSpan = 10; tr.appendChild(td); tb.appendChild(tr); }
       Array.prototype.forEach.call($id('sc-tabs').children, function (b) { b.querySelector('b').textContent = n[b.getAttribute('data-tab')]; });
       $id('sc-count').textContent = d.rows.length + ' REV / FIN article(s)'; $id('sc-list').hidden = false; filter(); refresh();
     }).catch(function (x) { err(x.message); });

@@ -12,12 +12,12 @@
 			<th style="word-wrap: break-word;text-align:center;color:white;font-family:Arial;font-size: 14px;border: 1px solid #F4B083;">Details</th>
 			</tr>
 			<tr bgcolor="#e1e1e1" style="border: 1px solid #F4B083;">
-			<td style="font-weight: bold;font-size: 14px;border: 1px solid #F4B083;"> &#160;&#160; Client Name</td>
-			<td style="border: 1px solid #F4B083;">TSP</td>
-			</tr>	         	
-			<tr bgcolor="#e1e1e1" style="border: 1px solid #F4B083;">
 			<td style="font-weight: bold;font-size: 14px;border: 1px solid #F4B083;"> &#160;&#160; File Name</td>
 			<td style="color:#0080ff; border: 1px solid #F4B083;">' . $_REQUEST['fileno'] .'</td>
+			</tr>
+			<tr bgcolor="#e1e1e1" style="border: 1px solid #F4B083;">
+			<td style="font-weight: bold;font-size: 14px;border: 1px solid #F4B083;"> &#160;&#160; Integrity Report</td>
+			<td style="color:#0080ff; border: 1px solid #F4B083;">https://xpertxpress.transforma.in/integrity-checks/report/' . $_REQUEST['filelink'] .'</td>
 			</tr>
 			</table>
 			<br/>
