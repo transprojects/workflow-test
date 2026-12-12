@@ -4,7 +4,7 @@ date_default_timezone_set('Asia/Kolkata');
 /* Articles > "Stage Folder Cleanup": Customer > Journal > FIN articles > Dry run > Delete.
  * The folder work is done by python-scripts/stage_cleanup/stage_cleanup.py (keeps the current FIN stage and the one before it).
  * Every dry run and delete is written to inw_stage_cleanup_log. Table + menu: sql/2026-12-12_stage_cleanup.sql.
- * Python 3 is searched on the PATH and in the usual install folders; set the environment variable WF_PYTHON if it is elsewhere. */
+ * Python 3: C:\Windows\py.exe as the other pages do, else searched on the PATH and in the usual install folders; set the environment variable WF_PYTHON if it is elsewhere. */
 
 const SC_MAX = 100;   // articles per run
 
@@ -43,10 +43,12 @@ function sc_bases($a) {
 	return array_values(array_unique($out));
 }
 
-/* run a command, give it $input; returns array(stdout, stderr) */
-function sc_run($cmd, $input = '') {
+/* run a program (array: program, arguments), give it $input; returns array(stdout, stderr) */
+function sc_run($args, $input = '') {
 	if (!function_exists('proc_open')) { return array('', 'proc_open is disabled in php.ini.'); }
 	$err = tempnam(sys_get_temp_dir(), 'sc');
+	/* "call" first: cmd.exe then keeps the quotes, so a path like C:/Program Files/... is not cut at the space (any PHP version) */
+	$cmd = 'call "' . implode('" "', $args) . '"';
 	$p = @proc_open($cmd, array(0 => array('pipe', 'r'), 1 => array('pipe', 'w'), 2 => array('file', $err, 'w')), $io);
 	if (!is_resource($p)) { @unlink($err); return array('', 'The command could not be started.'); }
 	fwrite($io[0], $input); fclose($io[0]);
@@ -59,14 +61,15 @@ function sc_run($cmd, $input = '') {
 
 /* the web server often runs without Python on its PATH, so the usual install folders are tried too */
 function sc_find_python(&$tried) {
-	$list = array_filter(array(getenv('WF_PYTHON'), 'python'));
+	/* py.exe is what the other workflow pages use (save_tme_data.php, ce_editor_start_work.php) */
+	$list = array_filter(array(getenv('WF_PYTHON'), 'C:/Windows/py.exe', 'python'));
 	foreach (array('C:/Python3*', 'C:/Program Files/Python3*', 'D:/Python3*', 'C:/Users/*/AppData/Local/Programs/Python/Python3*') as $dir) {
 		foreach (array_reverse((array)glob($dir . '/python.exe')) as $f) { if ($f) { $list[] = $f; } }
 	}
-	array_push($list, 'C:/Windows/py.exe', 'python3');
+	$list[] = 'python3';
 	$tried = '';
 	foreach ($list as $py) {
-		list($out, $msg) = sc_run('"' . $py . '" -V');
+		list($out, $msg) = sc_run(array($py, '-V'));
 		if (strpos($out . $msg, 'Python 3') === 0) { return $py; }
 		if ($tried === '') { $tried = $msg; }
 	}
@@ -80,7 +83,7 @@ function sc_python($payload) {
 		error_log('stage_cleanup: Python 3 not found. ' . $tried);
 		return array('ok' => false, 'error' => 'Python 3 was not found on this server. Install it for all users, or set WF_PYTHON to the full path of python.exe. ' . mb_substr($tried, 0, 200));
 	}
-	list($out, $msg) = sc_run('"' . $py . '" "' . __DIR__ . '/python-scripts/stage_cleanup/stage_cleanup.py"', json_encode($payload));
+	list($out, $msg) = sc_run(array($py, __DIR__ . '/python-scripts/stage_cleanup/stage_cleanup.py'), json_encode($payload));
 	$res = json_decode($out, true);
 	if (!$res) {
 		error_log('stage_cleanup.py (' . $py . '): ' . $msg);
