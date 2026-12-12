@@ -30,7 +30,9 @@ $pub = $get('pub');
 $mode = in_array($get('mode', 'DELETE'), array('DELETE', 'DRYRUN', 'ALL'), true) ? $get('mode', 'DELETE') : 'DELETE';
 $result = in_array($get('result'), array('deleted', 'failed', 'kept', 'skipped', 'would delete'), true) ? $get('result') : '';
 
-$w = array("l.done_on >= '$from 00:00:00'", "l.done_on <= '$to 23:59:59'");
+$batch = preg_match('/^[a-f0-9]{16}$/', $get('batch')) ? $get('batch') : '';     // one run, opened from Stage Folder Cleanup > Recent activity
+if ($batch !== '') { $mode = 'ALL'; }
+$w = $batch !== '' ? array("l.batch_id = '$batch'") : array("l.done_on >= '$from 00:00:00'", "l.done_on <= '$to 23:59:59'");
 if ($mode !== 'ALL') { $w[] = "l.mode = '$mode'"; }
 if ($result !== '') { $w[] = "l.result = '" . $q($result) . "'"; }
 if ($cust) { $w[] = "l.cust_id = $cust"; }
@@ -68,7 +70,7 @@ $rows = $tot ? $db->query($sql . ' LIMIT ' . SCL_SHOW) : null;
 $customers = $db->query("SELECT id, cust_name FROM adm_customer_master WHERE id IN (SELECT DISTINCT cust_id FROM inw_stage_cleanup_log) ORDER BY cust_name");
 $journals = $db->query("SELECT j_id, j_code, j_cust_id FROM adm_journals WHERE j_id IN (SELECT DISTINCT j_id FROM inw_stage_cleanup_log) ORDER BY j_code");
 $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (float)$b; while ($b >= 1024 && $i < 4) { $b /= 1024; $i++; } return round($b, 1) . ' ' . $u[$i]; };
-$export = 'stage_cleanup_log.php?' . http_build_query(array('from' => $from, 'to' => $to, 'cust' => $cust, 'jour' => $jour, 'pub' => $pub, 'mode' => $mode, 'result' => $result, 'export' => 1));
+$export = 'stage_cleanup_log.php?' . http_build_query(array('from' => $from, 'to' => $to, 'cust' => $cust, 'jour' => $jour, 'pub' => $pub, 'mode' => $mode, 'result' => $result, 'batch' => $batch, 'export' => 1));
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -143,6 +145,9 @@ $export = 'stage_cleanup_log.php?' . http_build_query(array('from' => $from, 'to
 <?php if (!$tot) { ?>
     <div class="af-card sc-card sc-bad">The log table is missing. Run sql/2026-12-12_stage_cleanup.sql on this database.</div>
 <?php } else { ?>
+<?php if ($batch !== '') { ?>
+    <div class="af-card sc-card">Showing <b>one run only</b> (the dates above are not applied). <a href="stage_cleanup_log.php">Show the full log</a></div>
+<?php } ?>
     <div class="sc-sum">
       <div>Articles<b><?php echo (int)$tot['arts']; ?></b></div>
       <div>Folders deleted<b><?php echo (int)$tot['deleted']; ?></b></div>

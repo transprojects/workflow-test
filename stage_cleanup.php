@@ -488,9 +488,9 @@ $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (f
         <tbody>
 <?php if (!$logs || !$logs->num_rows) { ?><tr><td colspan="8" class="sc-msg">Nothing yet.</td></tr><?php } ?>
 <?php while ($logs && ($l = $logs->fetch_assoc())) { ?>
-          <tr><td><?php echo $e(date('d-M-Y H:i', strtotime($l['done_on']))); ?></td><td><?php echo $e($l['done_by']); ?></td>
+          <tr><td><a href="stage_cleanup_log.php?batch=<?php echo $e($l['batch_id']); ?>" target="_blank" rel="noopener" title="Show the folders of this run"><?php echo $e(date('d-M-Y H:i', strtotime($l['done_on']))); ?></a></td><td><?php echo $e($l['done_by']); ?></td>
             <td><?php echo $l['mode'] === 'DELETE' ? '<span class="sc-bad">Delete</span>' : 'Dry run'; ?></td><td><?php echo (int)$l['arts']; ?></td><td><?php echo (int)$l['folders']; ?></td>
-            <td><?php echo $e($size($l['bytes'])); ?></td><td><?php echo (int)$l['failed']; ?></td><td><?php echo $e($l['pubs']); ?></td></tr>
+            <td><?php echo $e($size($l['bytes'])); ?></td><td><?php echo (int)$l['failed']; ?></td><td><?php echo $e($l['pubs']); ?><div><a href="stage_cleanup_log.php?batch=<?php echo $e($l['batch_id']); ?>" target="_blank" rel="noopener"><i class="fa fa-folder-open"></i> View folders</a></div></td></tr>
 <?php } ?>
         </tbody>
       </table></div>
