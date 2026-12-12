@@ -13,7 +13,7 @@
  *   ?action=export  (same filters as detail)         CSV download
  *
  * What is counted - open work only, live tables, by DUE date (same as the existing page):
- *   FP   articles with stage FP, status not "Client Review"                    due = article due date
+ *   FP   articles with stage FP, status not "Client Review"                    due = target due date, else article due date (as in Current Work)
  *   REV  articles whose stage is REV*, status not Client Review / Completed     due = due date of the LATEST revision
  *   FIN  articles whose stage is FIN*, same rules as REV
  *   PMC  articles whose stage is PMC*, same rules (due = due date of the latest revision, i.e. the PMC round)
@@ -39,6 +39,9 @@ function resolve_dept()
 }
 function dept_sql($dept) { return $dept === null ? '' : ' AND wd.department_id = ' . (int)$dept; }
 
+/* first proof due date: the target date when one is set, else the article due date - the same date Current Work shows */
+function fp_due_sql() { return "DATE(COALESCE(NULLIF(wd.target_due_dt,'0000-00-00'), NULLIF(wd.due_dt,'0000-00-00')))"; }
+
 /* =============================================================== MATRIX */
 function wip_matrix($custs, $dept, $from, $to)
 {
@@ -52,10 +55,11 @@ function wip_matrix($custs, $dept, $from, $to)
     $dA = dept_sql($dept);
 
     $parts = array();
-    if (rs_row_enabled('FP')) $parts[] = "SELECT 'FP' AS stg, wd.due_dt AS d, COUNT(*) AS c, SUM(wd.status IN ('Hold','Query','Delivery','With Drawn')) AS h
+    $fp = fp_due_sql();
+    if (rs_row_enabled('FP')) $parts[] = "SELECT 'FP' AS stg, $fp AS d, COUNT(*) AS c, SUM(wd.status IN ('Hold','Query','Delivery','With Drawn')) AS h
                 FROM inw_inward_dtl wd
-                WHERE wd.due_dt BETWEEN '$qFrom' AND '$qEnd' AND wd.stage = 'FP' AND wd.status <> 'Client Review' $cA $dA
-                GROUP BY wd.due_dt";
+                WHERE wd.stage = 'FP' AND $fp BETWEEN '$qFrom' AND '$qEnd' AND wd.status <> 'Client Review' $cA $dA
+                GROUP BY d";
     $parts[] = "SELECT IF(LEFT(wd.stage,3) = 'REV', 'REV', 'FIN') AS stg, r.due_date AS d, COUNT(DISTINCT wd.id) AS c, COUNT(DISTINCT IF(wd.status IN ('Hold','Query','Delivery','With Drawn'), wd.id, NULL)) AS h
                 FROM inw_inward_dtl wd
                 JOIN adm_journals j ON j.j_id = wd.j_id
@@ -128,12 +132,12 @@ function detail_union($custs, $dept, $from, $to, $stage)
                wd.status AS status, wd.user_working_status AS working, wd.fig_complete_status AS graphics_done, wd.fig AS fig, wd.highpriority AS priority,
                wd.aq_status AS aq_status, wd.target_due_dt AS target_due, dm.dept_name AS department, NULL AS start_page";
     if ($want('FP')) {
-        $parts[] = "SELECT 'FP' AS stg, wd.due_dt AS due, wd.recv_dt AS received, wd.created_dt AS received_at, 'FP' AS stage_label, CAST(wd.manuscript_count AS UNSIGNED) AS pages, $common
+        $parts[] = "SELECT 'FP' AS stg, " . fp_due_sql() . " AS due, wd.recv_dt AS received, wd.created_dt AS received_at, 'FP' AS stage_label, CAST(wd.manuscript_count AS UNSIGNED) AS pages, $common
                     FROM inw_inward_dtl wd
                     LEFT JOIN adm_customer_master c ON c.id = wd.cust_id
                     LEFT JOIN adm_journals j ON j.j_id = wd.j_id
                     LEFT JOIN adm_dept_master dm ON dm.dept_code = wd.department_id
-                    WHERE wd.due_dt BETWEEN '$from' AND '$to' AND wd.stage = 'FP' AND wd.status <> 'Client Review' $cA $dA";
+                    WHERE wd.stage = 'FP' AND " . fp_due_sql() . " BETWEEN '$from' AND '$to' AND wd.status <> 'Client Review' $cA $dA";
     }
     if ($want('REV') || $want('FIN')) {
         $stageCond = rs_rev_fin_cond($stage);
