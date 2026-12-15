@@ -50,38 +50,119 @@ if ($action === 'save' && $cust_id && $j_id) {
 	}
 }
 
-if ($action === 'copy' && $cust_id && $j_id) {
-	$targets = array_filter(array_map('intval', isset($_POST['targets']) ? (array)$_POST['targets'] : array()));
+/* What a copy would touch: per chosen journal and source department, EVERY record that journal already has for it
+   (old duplicates included, so none keeps outdated settings); an empty list means a new record is created.
+   The source record of a department is its oldest one, the one Start Work reads first. */
+function mfc_copy_plan($db, $cust_id, $j_id, $it_sql, $targets)
+{
 	$sources = array();
-	$r = $db->query("SELECT m.* FROM inw_move_files m WHERE ".$where);
-	while ($r && ($x = $r->fetch_assoc())) { $sources[] = $x; }
+	$r = $db->query("SELECT mf_id, dept_id FROM inw_move_files WHERE cust_id = ".$cust_id." AND j_id = ".$j_id." AND input_type = '".$it_sql."' ORDER BY mf_id");
+	while ($r && ($x = $r->fetch_assoc())) { if (!isset($sources[$x['dept_id']])) { $sources[$x['dept_id']] = (int)$x['mf_id']; } }
+	$plan = array();
+	foreach (array_unique($targets) as $t) {
+		$r = $db->query("SELECT j_code, j_name FROM adm_journals WHERE j_id = ".$t." AND j_cust_id = ".$cust_id);
+		if ($t === $j_id || !$r || !($jn = $r->fetch_assoc())) { continue; }
+		$depts = array();
+		foreach ($sources as $d => $src) {
+			$ids = array();
+			$r = $db->query("SELECT mf_id FROM inw_move_files WHERE cust_id = ".$cust_id." AND j_id = ".$t." AND dept_id = ".(int)$d." AND input_type = '".$it_sql."' ORDER BY mf_id");
+			while ($r && ($x = $r->fetch_assoc())) { $ids[] = (int)$x['mf_id']; }
+			$depts[$d] = array('source' => $src, 'targets' => $ids);
+		}
+		$plan[$t] = array('code' => $jn['j_code'], 'name' => trim(html_entity_decode((string)$jn['j_name'], ENT_QUOTES, 'UTF-8')), 'depts' => $depts);
+	}
+	return $plan;
+}
+
+/* movement rows of one record that actually move something, keyed "stage|destination" */
+function mfc_movements($db, $mf)
+{
+	$out = array();
+	$r = $db->query("SELECT stage, dept_id, move_files, optional_files, move_name_rules, move_folders, cut_move, cut_optional FROM inw_move_files_dept_wise WHERE mf_id = ".(int)$mf." ORDER BY f_id");
+	while ($r && ($x = $r->fetch_assoc())) {
+		$v = array('files' => mf_clean_list($x['move_files']), 'optional' => mf_clean_list($x['optional_files']), 'folders' => mf_clean_list($x['move_folders']), 'rules' => trim((string)$x['move_name_rules']));
+		if ($v['files'] === '' && $v['optional'] === '' && $v['folders'] === '') { continue; }
+		$v['cut'] = (int)$x['cut_move']; $v['cutopt'] = (int)$x['cut_optional'];
+		$k = $x['stage'].'|'.$x['dept_id'];
+		if (!isset($out[$k])) { $out[$k] = $v; }
+	}
+	return $out;
+}
+
+$targets = array_values(array_filter(array_map('intval', isset($_POST['targets']) ? (array)$_POST['targets'] : array())));
+
+/* popup before copying: lists every change, writes nothing */
+if ($action === 'preview' && $cust_id && $j_id) {
+	$dn = array();
+	$r = $db->query("SELECT dept_code, dept_name FROM adm_dept_master");
+	while ($r && ($x = $r->fetch_assoc())) { $dn[$x['dept_code']] = $x['dept_name']; }
+	$name = function ($c) use ($dn) { return isset($dn[$c]) ? $dn[$c] : $c; };
+	$text = function ($v) {
+		if (!$v) { return ''; }
+		$p = array();
+		if ($v['files'] !== '') { $p[] = $v['files'].($v['cut'] ? ' (cut)' : ''); }
+		if ($v['optional'] !== '') { $p[] = 'optional '.$v['optional'].($v['cutopt'] ? ' (cut)' : ''); }
+		if ($v['folders'] !== '') { $p[] = 'folders '.$v['folders']; }
+		if ($v['rules'] !== '') { $p[] = 'with naming rules'; }
+		return implode(', ', $p);
+	};
+	$cache = array();
+	$read = function ($mf) use ($db, &$cache) { if (!isset($cache[$mf])) { $cache[$mf] = mfc_movements($db, $mf); } return $cache[$mf]; };
+	$list = array();
+	foreach (mfc_copy_plan($db, $cust_id, $j_id, $it_sql, $targets) as $t => $j) {
+		$changes = array(); $new = array(); $updated = 0; $dups = array();
+		foreach ($j['depts'] as $d => $p) {
+			$src = $read($p['source']);
+			if (!$p['targets']) { $new[] = $name($d); }
+			if (count($p['targets']) > 1) { $dups[] = $name($d).' ('.count($p['targets']).' records)'; }
+			$updated += count($p['targets']);
+			foreach ($p['targets'] ? $p['targets'] : array(0) as $n => $mf) {
+				$old = $mf ? $read($mf) : array();
+				foreach (array_unique(array_merge(array_keys($old), array_keys($src))) as $k) {
+					$before = isset($old[$k]) ? $old[$k] : null; $after = isset($src[$k]) ? $src[$k] : null;
+					if ($before === $after) { continue; }
+					list($st, $to) = explode('|', $k);
+					$changes[] = array(
+						'stage' => isset($project_status_types[$st]) ? $project_status_types[$st] : $st,
+						'move' => $name($d).' → '.$name($to).($n ? ' (duplicate record '.($n + 1).')' : ''),
+						'before' => $text($before), 'after' => $text($after),
+						'type' => !$before ? 'added' : (!$after ? 'removed' : 'changed'));
+				}
+			}
+		}
+		$list[] = array('id' => $t, 'code' => $j['code'], 'name' => $j['name'], 'records' => $updated, 'new' => $new, 'dups' => $dups, 'changes' => $changes);
+	}
+	header('Content-Type: application/json; charset=utf-8');
+	echo json_encode(array('journals' => $list), JSON_INVALID_UTF8_SUBSTITUTE);
+	exit;
+}
+
+if ($action === 'copy' && $cust_id && $j_id) {
 	$uid = (int)(isset($_COOKIE['user_id']) ? $_COOKIE['user_id'] : 0);
-	$done = 0;
+	$plan = mfc_copy_plan($db, $cust_id, $j_id, $it_sql, $targets);
 	$db->begin_transaction();
 	$ok = true;
-	foreach ($targets as $t) {
-		$r = $db->query("SELECT j_id FROM adm_journals WHERE j_id = ".$t." AND j_cust_id = ".$cust_id);
-		if ($t === $j_id || !$r || !$r->num_rows) { continue; }
-		foreach ($sources as $s) {
-			$r = $db->query("SELECT mf_id FROM inw_move_files WHERE cust_id = ".$cust_id." AND j_id = ".$t." AND dept_id = ".(int)$s['dept_id']." AND input_type = '".$it_sql."' LIMIT 1");
-			$x = $r ? $r->fetch_assoc() : null;
-			if ($x) { $mf = (int)$x['mf_id']; }
-			else {
-				$ok = $ok && $db->query("INSERT INTO inw_move_files (cust_id, j_id, dept_id, input_type, stage, accept_files, created_by, created_on, b_id) SELECT cust_id, ".$t.", dept_id, input_type, stage, accept_files, ".$uid.", NOW(), b_id FROM inw_move_files WHERE mf_id = ".(int)$s['mf_id']);
-				$mf = (int)$db->insert_id;
+	foreach ($plan as $t => $j) {
+		foreach ($j['depts'] as $p) {
+			$ids = $p['targets'];
+			if (!$ids) {
+				$ok = $ok && $db->query("INSERT INTO inw_move_files (cust_id, j_id, dept_id, input_type, stage, accept_files, created_by, created_on, b_id) SELECT cust_id, ".$t.", dept_id, input_type, stage, accept_files, ".$uid.", NOW(), b_id FROM inw_move_files WHERE mf_id = ".$p['source']);
+				$ids = array((int)$db->insert_id);
 			}
-			$ok = $ok && $mf
-				&& $db->query("DELETE FROM inw_move_files_dept_wise WHERE mf_id = ".$mf)
-				&& $db->query("INSERT INTO inw_move_files_dept_wise (mf_id, stage, dept_id, move_files, optional_files, move_name_rules, move_folders, cut_move, cut_optional, created_by) SELECT ".$mf.", stage, dept_id, move_files, optional_files, move_name_rules, move_folders, cut_move, cut_optional, ".$uid." FROM inw_move_files_dept_wise WHERE mf_id = ".(int)$s['mf_id']);
+			foreach ($ids as $mf) {
+				$ok = $ok && $mf
+					&& $db->query("DELETE FROM inw_move_files_dept_wise WHERE mf_id = ".$mf)
+					&& $db->query("INSERT INTO inw_move_files_dept_wise (mf_id, stage, dept_id, move_files, optional_files, move_name_rules, move_folders, cut_move, cut_optional, created_by) SELECT ".$mf.", stage, dept_id, move_files, optional_files, move_name_rules, move_folders, cut_move, cut_optional, ".$uid." FROM inw_move_files_dept_wise WHERE mf_id = ".$p['source']);
+			}
 			if (!$ok) { break 2; }
 		}
-		$done++;
 	}
 	if ($ok) {
 		$db->commit();
+		$done = count($plan);
 		$msg = 'Configuration copied to '.$done.' journal(s).';
 		if ($done) {
-			try { send_change_log_mail('Move Files', 0, 'Copied '.$input_type.' movements of journal '.$j_id.' (customer '.$cust_id.') to journal id(s): '.implode(', ', $targets), $done); }
+			try { send_change_log_mail('Move Files', 0, 'Copied '.$input_type.' movements of journal '.$j_id.' (customer '.$cust_id.') to journal id(s): '.implode(', ', array_keys($plan)), $done); }
 			catch (Exception $e) { error_log('move-files-central change-log mail failed: '.$e->getMessage()); }
 		}
 	} else { $err = 'Nothing was copied: '.$db->error; $db->rollback(); }
@@ -155,6 +236,17 @@ $dname = function ($c) use ($dept) { return isset($dept[$c]) ? $dept[$c] : $c; }
       .mfc .chip input:focus-visible+span{outline:2px solid #1b6ca8;outline-offset:2px}
       .mfc .foot{display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:1px solid #eef1f5;padding-top:12px;font-size:13px;color:#6b7785}
       .mfc .btn-primary,.mfc .btn-primary:hover{background:#e8742a;border-color:#e8742a;color:#fff}.mfc .btn-primary:disabled{background:#e3e8ef;border-color:#e3e8ef;color:#8a97a6;opacity:1}
+      .mfc-pop{position:fixed;inset:0;z-index:2000;background:rgba(20,30,45,.55);display:flex;align-items:center;justify-content:center;padding:20px}
+      .mfc-pop .dlg{background:#fff;border-radius:14px;width:980px;max-width:100%;max-height:90vh;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+      .mfc-pop .hd,.mfc-pop .ft{padding:14px 20px;border-bottom:1px solid #eef1f5}.mfc-pop .hd h2{font-size:18px;font-weight:700;margin:0;color:#14304a}
+      .mfc-pop .ft{border-bottom:0;border-top:1px solid #eef1f5;display:flex;justify-content:flex-end;gap:10px}
+      .mfc-pop .bd{padding:14px 20px;overflow:auto;font-size:13px}
+      .mfc-pop .note{background:#fff8e8;border:1px solid #f0d9a3;border-radius:10px;padding:10px 14px;margin-bottom:12px}.mfc-pop .note ul{margin:6px 0 0;padding-left:18px}
+      .mfc-pop details{border:1px solid #e3e8ef;border-radius:10px;margin-bottom:8px}.mfc-pop summary{cursor:pointer;padding:9px 14px;font-weight:700;color:#14304a}
+      .mfc-pop summary small{font-weight:400;color:#6b7785;margin-left:8px}.mfc-pop .in{padding:0 14px 10px;overflow-x:auto}
+      .mfc-pop table{width:100%;border-collapse:collapse}.mfc-pop th,.mfc-pop td{padding:5px 8px;border-top:1px solid #eef1f5;text-align:left;vertical-align:top}
+      .mfc-pop th{font-size:11px;text-transform:uppercase;color:#8a97a6}.mfc-pop tr.added td{background:#eef8f0}.mfc-pop tr.removed td{background:#fdecec}.mfc-pop tr.changed td{background:#fff8e8}
+      .mfc-pop .warn{color:#a15c00;margin:6px 0}
       @media (max-width:900px){.mfc .filters{grid-template-columns:1fr}.mfc .gh{display:none}.mfc .grid{grid-template-columns:1fr 1fr}.mfc .to{grid-column:1/-1}}
     </style>
   </head>
@@ -319,10 +411,55 @@ $dname = function ($c) use ($dept) { return isset($dept[$c]) ? $dept[$c] : $c; }
   $('#mfc-every').on('click', function () { $('#mfc-copy .chip:visible input').prop('checked', true); picked(); });
   $('#mfc-none').on('click', function () { $('#mfc-copy [name="targets[]"]').prop('checked', false); picked(); });
   picked();
+  /* copy: first show everything that will change, copy only on Confirm */
+  function el(tag, cls, text) { var $e = $('<' + tag + '>'); if (cls) { $e.addClass(cls); } if (text !== undefined) { $e.text(text); } return $e; }
+  function closePop() { $('.mfc-pop').remove(); $(document).off('keydown.mfcpop'); $('#mfc-copy-go').prop('disabled', false).text('Copy setup'); }
+  function popup(res, form) {
+    var total = 0, records = 0, fresh = 0;
+    res.journals.forEach(function (j) { total += j.changes.length; records += j.records; fresh += j['new'].length; });
+    var $pop = el('div', 'mfc-pop'), $dlg = el('div', 'dlg').attr({ role: 'dialog', 'aria-modal': 'true' }).appendTo($pop);
+    el('div', 'hd').append(el('h2', '', 'Confirm copy to ' + res.journals.length + ' journal(s)')).appendTo($dlg);
+    var $bd = el('div', 'bd').appendTo($dlg), $note = el('div', 'note').appendTo($bd), $ul = el('ul');
+    $note.append(el('b', '', 'What will be affected')).append($ul);
+    [total + ' movement change(s): green is added, yellow is changed, red is removed.',
+     records + ' existing record(s) will be overwritten and ' + fresh + ' new record(s) created.',
+     'Departments that are not set up in this journal are left as they are in the others.',
+     'All stages are copied, for this input type only. This cannot be undone.'
+    ].forEach(function (t) { el('li', '', t).appendTo($ul); });
+    res.journals.forEach(function (j) {
+      var $d = el('details').appendTo($bd), $s = el('summary', '', j.code + ' - ' + j.name + ' (#' + j.id + ')').appendTo($d);
+      el('small', '', j.changes.length ? j.changes.length + ' change(s)' : 'no change in movements').appendTo($s);
+      if (res.journals.length === 1) { $d.prop('open', true); }
+      var $in = el('div', 'in').appendTo($d);
+      if (j['new'].length) { el('div', 'warn', 'New records: ' + j['new'].join(', ')).appendTo($in); }
+      if (j.dups.length) { el('div', 'warn', 'Duplicate records, all will be updated: ' + j.dups.join(', ')).appendTo($in); }
+      if (!j.changes.length) { return; }
+      var $t = el('table').appendTo($in), $h = el('tr').appendTo($t);
+      ['Stage', 'From → To', 'Now', 'After copy'].forEach(function (h) { el('th', '', h).appendTo($h); });
+      j.changes.forEach(function (c) {
+        var $r = el('tr', c.type).appendTo($t);
+        [c.stage, c.move, c.before || '-', c.after || 'removed'].forEach(function (v) { el('td', '', v).appendTo($r); });
+      });
+    });
+    var $ft = el('div', 'ft').appendTo($dlg);
+    el('button', 'btn btn-outline-secondary', 'Cancel').attr('type', 'button').on('click', closePop).appendTo($ft);
+    var $ok = el('button', 'btn btn-primary', 'Confirm and copy').attr('type', 'button').appendTo($ft);
+    $ok.on('click', function () { $ok.prop('disabled', true).text('Copying...'); leaving = true; form.submit(); });
+    $pop.appendTo($('.mfc'));
+    $(document).on('keydown.mfcpop', function (e) { if (e.key === 'Escape') { closePop(); } });
+    $pop.find('.ft button').first().focus();
+  }
   $('#mfc-copy').on('submit', function (e) {
-    var n = $(this).find('[name="targets[]"]:checked').length;
-    if (!n) { e.preventDefault(); alert('Select at least one journal.'); return; }
-    if (!confirm('Replace the file movement setup of ' + n + ' journal(s)? This cannot be undone.')) { e.preventDefault(); }
+    e.preventDefault();
+    var form = this;
+    if (!$(form).find('[name="targets[]"]:checked').length) { alert('Select at least one journal.'); return; }
+    if (changed().length) { alert('Save or discard your changes first. The copy uses the saved setup.'); return; }
+    var data = $(form).serializeArray().filter(function (f) { return f.name !== 'action'; });
+    data.push({ name: 'action', value: 'preview' });
+    $('#mfc-copy-go').prop('disabled', true).text('Checking...');
+    $.ajax({ url: window.location.href, method: 'POST', data: data, dataType: 'json' })
+      .done(function (res) { if (res.journals.length) { popup(res, form); } else { closePop(); alert('No valid journal selected.'); } })
+      .fail(function () { closePop(); alert('Could not prepare the preview. Nothing was copied; reload the page and try again.'); });
   });
 })(jQuery);
 </script>
