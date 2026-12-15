@@ -1316,7 +1316,7 @@ echo (date('d-m-Y',strtotime($app_res['due_dt'])));
                                                                             <label class="col-sm-3 control-label no-padding-right">CC</label>
                                                                             <div class="col-sm-9 d-flex gap-2">
                                                                                <input name="txtCc" type="text" class="col-sm-6 form-control" 
-       value="<?php echo $journal_info['j_cc_email'] . (!empty($app_res['corresponding_other_author']) ? ',' . $app_res['corresponding_other_author'] : ''); ?>"/>
+       value="<?php echo $journal_info['j_cc_email'] . (!empty($app_res['corresponding_other_author']) ? ',' . $app_res['corresponding_other_author'] : '') . ($app_res['cust_id'] == 42 && $app_res['stage'] == 'FP' && trim((string)@$app_res['article_type_cc'], " ,;\r\n\t") !== '' ? ',' . htmlspecialchars(preg_replace('/\s*[,;\r\n]+\s*/', ',', trim($app_res['article_type_cc'], " ,;\r\n\t")), ENT_QUOTES) : ''); ?>"/>
 Note:- Add the Email IDs with comma separated. </div>
                                                                         </div>
                                                                         <div class="form-group d-flex">

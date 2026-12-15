@@ -284,7 +284,15 @@ else{
 
    
 		
-		  $dispat_qry = "INSERT INTO `inw_dispatch_history` (`cust_id`, `j_id`, `a_id`, `from_mail`, `to_mail`, `to_cc`, `to_bcc`, `mail_subject`, `mail_text`, `sent_by`, `stage`, `sent_date`,dispatch_type) VALUES ('" . $app_res['cust_id'] . "', '" . $app_res['j_id'] . "', '" . $app_res['id'] . "', '" . $mail_from . "', '" . $app_res['corresponding_mail'] . "', '" . $_POST['corresponding_other_author'].",".$select_journal_row['j_cc_email'] . "', '" . $select_journal_row['j_bcc_email'] . "', '" . $Subject . "', '" . $body . "', '" . $_COOKIE['user_id'] . "', 'FP', NOW(),'xProof upload &amp; mail')";
+		  // Article-type CC (comma separated) for the TSP FP proofing mail
+		  $type_cc = '';
+		  $type_cc_res = $db->query("SELECT article_type_cc FROM inw_inward_dtl WHERE id = " . (int)$app_res['id']);
+		  if ($type_cc_res && ($type_cc_row = $type_cc_res->fetch_assoc())) {
+			  $type_cc_list = array_filter(array_map('trim', preg_split('/[,;\r\n]+/', (string)$type_cc_row['article_type_cc'])));
+			  if ($type_cc_list) { $type_cc = ',' . $db->real_escape_string(implode(',', $type_cc_list)); }
+		  }
+
+		  $dispat_qry = "INSERT INTO `inw_dispatch_history` (`cust_id`, `j_id`, `a_id`, `from_mail`, `to_mail`, `to_cc`, `to_bcc`, `mail_subject`, `mail_text`, `sent_by`, `stage`, `sent_date`,dispatch_type) VALUES ('" . $app_res['cust_id'] . "', '" . $app_res['j_id'] . "', '" . $app_res['id'] . "', '" . $mail_from . "', '" . $app_res['corresponding_mail'] . "', '" . $_POST['corresponding_other_author'].",".$select_journal_row['j_cc_email'] . $type_cc . "', '" . $select_journal_row['j_bcc_email'] . "', '" . $Subject . "', '" . $body . "', '" . $_COOKIE['user_id'] . "', 'FP', NOW(),'xProof upload &amp; mail')";
 		$db->query($dispat_qry);
 		
 		 // Call Python script
