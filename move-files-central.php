@@ -87,12 +87,12 @@ if ($action === 'copy' && $cust_id && $j_id) {
 	} else { $err = 'Nothing was copied: '.$db->error; $db->rollback(); }
 }
 
-$customers = array(); $journals = array();
+$customers = array(); $journals = array(); $jnames = array();
 $r = $db->query("SELECT id, cust_name FROM adm_customer_master ORDER BY cust_name");
 while ($r && ($x = $r->fetch_assoc())) { $customers[] = $x; }
 if ($cust_id) {
-	$r = $db->query("SELECT j_id, j_code FROM adm_journals WHERE j_cust_id = ".$cust_id." ORDER BY j_code");
-	while ($r && ($x = $r->fetch_assoc())) { $journals[$x['j_id']] = $x['j_code']; }
+	$r = $db->query("SELECT j_id, j_code, j_name FROM adm_journals WHERE j_cust_id = ".$cust_id." ORDER BY j_code");
+	while ($r && ($x = $r->fetch_assoc())) { $journals[$x['j_id']] = $x['j_code']; $jnames[$x['j_id']] = trim(html_entity_decode((string)$x['j_name'], ENT_QUOTES, 'UTF-8')); }
 }
 $dept = array();
 $r = $db->query("SELECT dept_code, dept_name FROM adm_dept_master");
@@ -141,8 +141,20 @@ $dname = function ($c) use ($dept) { return isset($dept[$c]) ? $dept[$c] : $c; }
       .mfc .pane .card-x.idle:not(.shown){display:none}
       .mfc .savebar{position:fixed;left:0;right:0;bottom:0;z-index:50;display:flex;justify-content:center;align-items:center;gap:16px;padding:12px;background:rgba(255,255,255,.97);border-top:1px solid #e3e8ef;box-shadow:0 -4px 16px rgba(20,48,74,.08)}
       .mfc .savebar b{font-size:13px;color:#55657a}.mfc .savebar .btn{min-width:150px}
-      .mfc details summary{cursor:pointer;padding:12px 16px;font-weight:700;color:#14304a}
-      .mfc .copy-body{padding:0 16px 14px}.mfc .targets{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:4px 14px;max-height:190px;overflow:auto;margin:10px 0;font-size:13px}
+      .mfc details summary{display:flex;gap:10px;align-items:flex-start;list-style:none;cursor:pointer;padding:12px 16px;font-weight:700;color:#14304a}
+      .mfc summary::-webkit-details-marker{display:none}.mfc summary small{display:block;font-weight:400;font-size:12px;color:#6b7785}
+      .mfc .chev{color:#e8742a;transition:transform .15s}.mfc details[open] .chev{transform:rotate(90deg)}
+      .mfc .copy-body{border-top:1px solid #eef1f5;padding:12px 16px}
+      .mfc .tools{display:flex;gap:14px;align-items:center;flex-wrap:wrap}.mfc .tools input{max-width:260px}
+      .mfc .link{border:0;background:none;padding:0;font-size:13px;font-weight:600;color:#1b6ca8}.mfc .link:hover{text-decoration:underline}
+      .mfc .targets{display:flex;flex-wrap:wrap;gap:8px;max-height:220px;overflow:auto;margin:12px 0;padding:2px}
+      .mfc .chip{position:relative;margin:0;cursor:pointer}.mfc .chip input{position:absolute;opacity:0;width:1px;height:1px}
+      .mfc .chip span{display:block;min-width:86px;text-align:center;padding:6px 14px;border:1px solid #d5dde7;border-radius:18px;background:#fff;font-size:13px;font-weight:600;color:#3d4c5e}
+      .mfc .chip em{display:block;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-style:normal;font-weight:400;font-size:11px;opacity:.75}
+      .mfc .chip:hover span{border-color:#e8742a}.mfc .chip input:checked+span{background:#e8742a;border-color:#e8742a;color:#fff}
+      .mfc .chip input:focus-visible+span{outline:2px solid #1b6ca8;outline-offset:2px}
+      .mfc .foot{display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:1px solid #eef1f5;padding-top:12px;font-size:13px;color:#6b7785}
+      .mfc .btn-primary,.mfc .btn-primary:hover{background:#e8742a;border-color:#e8742a;color:#fff}.mfc .btn-primary:disabled{background:#e3e8ef;border-color:#e3e8ef;color:#8a97a6;opacity:1}
       @media (max-width:900px){.mfc .filters{grid-template-columns:1fr}.mfc .gh{display:none}.mfc .grid{grid-template-columns:1fr 1fr}.mfc .to{grid-column:1/-1}}
     </style>
   </head>
@@ -216,20 +228,24 @@ $dname = function ($c) use ($dept) { return isset($dept[$c]) ? $dept[$c] : $c; }
           </div>
         <?php } ?>
 
+        <?php $codes = array_count_values(array_map('strtoupper', $journals)); ?>
         <form method="post" id="mfc-copy" class="box">
           <input type="hidden" name="action" value="copy">
           <details>
-            <summary>Copy this setup (<?php echo mfc_h($input_type); ?>) to other journals</summary>
+            <summary><span class="chev">&#9656;</span><span>Copy this setup to other journals<small>Replaces their <?php echo mfc_h($input_type); ?> movements for the departments set up here. Save your changes first.</small></span></summary>
             <div class="copy-body">
-              <div class="sub">The chosen journals' movements for these departments are replaced. Save your changes first.</div>
-              <div class="d-flex gap-3 align-items-center mt-2 flex-wrap">
-                <input type="search" id="mfc-find" class="form-control form-control-sm" style="max-width:220px" placeholder="Find a journal">
-                <label><input type="checkbox" id="mfc-every"> <b>Select all shown</b></label>
+              <div class="tools">
+                <input type="search" id="mfc-find" class="form-control form-control-sm" placeholder="Search journals">
+                <button type="button" class="link" id="mfc-every">Select all</button>
+                <button type="button" class="link" id="mfc-none">Clear</button>
               </div>
               <div class="targets">
-                <?php foreach ($journals as $id => $code) { if ($id == $j_id) { continue; } ?><label><input type="checkbox" name="targets[]" value="<?php echo (int)$id; ?>"> <?php echo mfc_h($code); ?></label><?php } ?>
+                <?php foreach ($journals as $id => $code) { if ($id == $j_id) { continue; } $name = isset($jnames[$id]) ? $jnames[$id] : ''; ?>
+                  <label class="chip" title="<?php echo mfc_h($name); ?>"><input type="checkbox" name="targets[]" value="<?php echo (int)$id; ?>">
+                    <span><?php echo mfc_h($code); ?><?php if ($codes[strtoupper($code)] > 1) { ?><em><?php echo mfc_h($name !== '' ? $name : '#'.$id); ?></em><?php } ?></span></label>
+                <?php } ?>
               </div>
-              <button type="submit" class="btn btn-warning btn-sm">Copy setup</button>
+              <div class="foot"><span id="mfc-picked">No journal selected</span><button type="submit" id="mfc-copy-go" class="btn btn-primary btn-sm" disabled>Copy setup</button></div>
             </div>
           </details>
         </form>
@@ -290,11 +306,19 @@ $dname = function ($c) use ($dept) { return isset($dept[$c]) ? $dept[$c] : $c; }
     leaving = true; this.payload.value = JSON.stringify(out);
   });
   window.addEventListener('beforeunload', function (e) { if (!leaving && changed().length) { e.preventDefault(); e.returnValue = ''; } });
+  function picked() {
+    var n = $('#mfc-copy [name="targets[]"]:checked').length;
+    $('#mfc-picked').text(n ? n + ' journal' + (n === 1 ? '' : 's') + ' selected' : 'No journal selected');
+    $('#mfc-copy-go').prop('disabled', !n);
+  }
+  $('#mfc-copy').on('change', '[name="targets[]"]', picked);
   $('#mfc-find').on('input', function () {
     var q = $.trim(this.value).toLowerCase();
-    $('#mfc-copy .targets label').each(function () { $(this).toggle($(this).text().toLowerCase().indexOf(q) !== -1); });
+    $('#mfc-copy .chip').each(function () { $(this).toggle(($(this).text() + ' ' + this.title).toLowerCase().indexOf(q) !== -1); });
   }).on('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); } });
-  $('#mfc-every').on('change', function () { $('#mfc-copy .targets label:visible input').prop('checked', this.checked); });
+  $('#mfc-every').on('click', function () { $('#mfc-copy .chip:visible input').prop('checked', true); picked(); });
+  $('#mfc-none').on('click', function () { $('#mfc-copy [name="targets[]"]').prop('checked', false); picked(); });
+  picked();
   $('#mfc-copy').on('submit', function (e) {
     var n = $(this).find('[name="targets[]"]:checked').length;
     if (!n) { e.preventDefault(); alert('Select at least one journal.'); return; }
