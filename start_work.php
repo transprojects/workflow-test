@@ -3788,6 +3788,7 @@ require_once __DIR__ . '/includes/move_naming.php';
 $fef_result = $db->query($fef_query) or ($db->error);
 while($fef_info = $fef_result->fetch_assoc())
 {
+	require_once __DIR__.'/includes/mf_optional.php'; $fef_info['move_files'] = mf_clean_list($fef_info['move_files']); $fef_info['move_folders'] = mf_clean_list($fef_info['move_folders']);   /* a box with only spaces is empty */
 	/// Create the dept destination folder /////
 	$dept_result = $db->query("SELECT dept_name FROM adm_dept_master WHERE dept_code = ".$fef_info['dept_id'].";");
 	$dept_name = $dept_result->fetch_assoc();

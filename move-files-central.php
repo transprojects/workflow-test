@@ -26,9 +26,10 @@ if ($action === 'save' && $cust_id && $j_id) {
 			$old = $r ? $r->fetch_assoc() : null;
 			if (!$old) { continue; }
 			$new = array(
-				'move_files' => substr(trim((string)$c['files']), 0, 125),
-				'move_folders' => substr(trim((string)$c['folders']), 0, 125),
+				'move_files' => substr(mf_clean_list($c['files']), 0, 125),
+				'move_folders' => substr(mf_clean_list($c['folders']), 0, 125),
 				'cut_move' => empty($c['cut']) ? 0 : 1,
+				'cut_optional' => empty($c['cutopt']) ? 0 : 1,
 			);
 			$new['optional_files'] = substr(mf_clean_optional($new['move_files'], (string)$c['optional']), 0, 125);
 			$set = array();
@@ -71,7 +72,7 @@ if ($action === 'copy' && $cust_id && $j_id) {
 			}
 			$ok = $ok && $mf
 				&& $db->query("DELETE FROM inw_move_files_dept_wise WHERE mf_id = ".$mf)
-				&& $db->query("INSERT INTO inw_move_files_dept_wise (mf_id, stage, dept_id, move_files, optional_files, move_name_rules, move_folders, cut_move, created_by) SELECT ".$mf.", stage, dept_id, move_files, optional_files, move_name_rules, move_folders, cut_move, ".$uid." FROM inw_move_files_dept_wise WHERE mf_id = ".(int)$s['mf_id']);
+				&& $db->query("INSERT INTO inw_move_files_dept_wise (mf_id, stage, dept_id, move_files, optional_files, move_name_rules, move_folders, cut_move, cut_optional, created_by) SELECT ".$mf.", stage, dept_id, move_files, optional_files, move_name_rules, move_folders, cut_move, cut_optional, ".$uid." FROM inw_move_files_dept_wise WHERE mf_id = ".(int)$s['mf_id']);
 			if (!$ok) { break 2; }
 		}
 		$done++;
@@ -102,6 +103,11 @@ if ($cust_id && $j_id) {
 	while ($r && ($x = $r->fetch_assoc())) { $rows[$x['stage']][$x['src_dept']][] = $x; }
 }
 ?>
+<?php
+/* configured movements per stage, and per source department, for the tab badges and the card headings */
+$used = function ($x) { return trim((string)$x['move_files']) !== '' || trim((string)$x['optional_files']) !== '' || trim((string)$x['move_folders']) !== ''; };
+$dname = function ($c) use ($dept) { return isset($dept[$c]) ? $dept[$c] : $c; };
+?>
 <!DOCTYPE html>
 <html lang="en">
   <head>
@@ -110,82 +116,129 @@ if ($cust_id && $j_id) {
     <?php include('includes/title.php'); ?>
     <?php echo styles(); ?>
     <style>
-      .mfc{padding:18px 24px 60px}.mfc h1{font-size:20px;color:#14304a;margin:0 0 14px}
-      .mfc .card-x{background:#fff;border:1px solid #e3e8ef;border-radius:12px;padding:14px 16px;margin-bottom:14px}
-      .mfc .tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
-      .mfc .tabs button{border:1px solid #dfe5ec;background:#fff;border-radius:8px;padding:7px 14px;font-weight:600;font-size:13px;color:#55657a}
-      .mfc .tabs button.on{background:#e8742a;border-color:#e8742a;color:#fff}
-      .mfc table{width:100%;font-size:13px}.mfc th{font-size:11px;text-transform:uppercase;color:#6b7785;padding:6px 8px;text-align:left}
-      .mfc td{padding:4px 8px;border-top:1px solid #eef1f5}.mfc td input[type=text]{width:100%}
-      .mfc tr.empty{display:none}.mfc.all tr.empty{display:table-row}
-      .mfc .targets{display:flex;flex-wrap:wrap;gap:6px 18px;max-height:180px;overflow:auto}
+      .mfc{max-width:1320px;margin:0 auto;padding:18px 20px 110px}
+      .mfc .top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+      .mfc h1{font-size:21px;font-weight:700;color:#14304a;margin:0}.mfc .sub{font-size:13px;color:#6b7785}
+      .mfc .box{background:#fff;border:1px solid #e3e8ef;border-radius:12px;box-shadow:0 2px 10px rgba(20,48,74,.05);margin-bottom:14px}
+      .mfc .filters{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;padding:14px 16px}
+      .mfc .filters label{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:#6b7785;margin-bottom:4px}
+      .mfc .tabs{display:flex;flex-wrap:wrap;gap:6px;padding:6px;background:#f1f4f9;border-radius:14px;margin-bottom:14px}
+      .mfc .tabs button{display:inline-flex;align-items:center;gap:7px;border:0;background:transparent;border-radius:10px;padding:8px 13px;font-size:13px;font-weight:600;color:#55657a}
+      .mfc .tabs button:hover{background:#fff}.mfc .tabs button.on{background:linear-gradient(120deg,#e8742a,#f09a4f);color:#fff;box-shadow:0 5px 12px rgba(232,116,42,.3)}
+      .mfc .badge-n{min-width:20px;padding:0 6px;border-radius:10px;background:#d9f2e3;color:#157a4a;font-size:11px;line-height:20px}
+      .mfc .badge-n.zero{background:#e3e8ef;color:#8a97a6}.mfc .tabs .on .badge-n{background:rgba(255,255,255,.3);color:#fff}
+      .mfc .card-h{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid #eef1f5}
+      .mfc .from{font-size:14px;font-weight:700;color:#14304a}.mfc .from span{display:inline-block;margin-left:6px;padding:2px 10px;border-radius:8px;background:#fdeee2;color:#c9591a}
+      .mfc .add{width:auto;min-width:220px;font-size:13px}
+      .mfc .grid{display:grid;grid-template-columns:150px minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr) 90px 80px;gap:10px;align-items:center;padding:6px 16px}
+      .mfc .gh{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:#8a97a6;padding-top:9px}
+      .mfc .mv{border-top:1px solid #f3f5f8}.mfc .mv:hover{background:#f7f9fc}.mfc .mv.empty:not(.shown){display:none}
+      .mfc .mv.changed{background:#fff8e8;box-shadow:inset 3px 0 0 #e8a32a}
+      .mfc .to{font-size:13px;font-weight:600;color:#1f2d3d}
+      .mfc .mv input[type=text]{font-size:13px;height:34px}
+      .mfc .cut{text-align:center}.mfc .cut input{width:17px;height:17px;cursor:pointer}
+      .mfc .quiet{padding:10px 16px;font-size:13px;color:#6b7785}.mfc .quiet button{border:1px dashed #c5cfdb;background:#fff;border-radius:8px;padding:3px 10px;margin:3px 4px;font-size:12px;font-weight:600;color:#55657a}
+      .mfc .pane .card-x.idle:not(.shown){display:none}
+      .mfc .savebar{position:fixed;left:0;right:0;bottom:0;z-index:50;display:flex;justify-content:center;align-items:center;gap:16px;padding:12px;background:rgba(255,255,255,.97);border-top:1px solid #e3e8ef;box-shadow:0 -4px 16px rgba(20,48,74,.08)}
+      .mfc .savebar b{font-size:13px;color:#55657a}.mfc .savebar .btn{min-width:150px}
+      .mfc details summary{cursor:pointer;padding:12px 16px;font-weight:700;color:#14304a}
+      .mfc .copy-body{padding:0 16px 14px}.mfc .targets{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:4px 14px;max-height:190px;overflow:auto;margin:10px 0;font-size:13px}
+      @media (max-width:900px){.mfc .filters{grid-template-columns:1fr}.mfc .gh{display:none}.mfc .grid{grid-template-columns:1fr 1fr}.mfc .to{grid-column:1/-1}}
     </style>
   </head>
   <body>
     <div class="wholeouter">
     <?php include("includes/top-header.php"); ?>
     <div class="mfc">
-      <h1>File Movement - All Departments</h1>
+      <div class="top">
+        <div><h1>File Movement &ndash; All Departments</h1><div class="sub">Which files go from one department to the next, for every stage of a journal.</div></div>
+        <a class="btn btn-outline-secondary btn-sm" href="<?php echo mfc_h($_COOKIE['set_url']); ?>/managemovefiles">&larr; File Movement Config</a>
+      </div>
       <?php if ($msg !== '') { ?><div class="alert alert-success"><?php echo mfc_h($msg); ?></div><?php } ?>
       <?php if ($err !== '') { ?><div class="alert alert-danger"><?php echo mfc_h($err); ?></div><?php } ?>
 
-      <form method="get" class="card-x row g-3" id="mfc-filter">
-        <div class="col-md-4"><label>Customer</label><select name="cust_id" class="form-select" onchange="this.form.j_id.value='';this.form.submit()">
+      <form method="get" class="box filters" id="mfc-filter">
+        <div><label>Customer</label><select name="cust_id" class="form-select" onchange="this.form.j_id.value='';this.form.submit()">
           <option value="">Select customer</option>
           <?php foreach ($customers as $c) { ?><option value="<?php echo (int)$c['id']; ?>"<?php echo $c['id'] == $cust_id ? ' selected' : ''; ?>><?php echo mfc_h($c['cust_name']); ?></option><?php } ?>
         </select></div>
-        <div class="col-md-4"><label>Journal</label><select name="j_id" class="form-select" onchange="this.form.submit()">
-          <option value="">Select journal</option>
+        <div><label>Journal</label><select name="j_id" class="form-select" onchange="this.form.submit()"<?php echo $cust_id ? '' : ' disabled'; ?>>
+          <option value=""><?php echo $cust_id ? 'Select journal' : 'Choose a customer first'; ?></option>
           <?php foreach ($journals as $id => $code) { ?><option value="<?php echo (int)$id; ?>"<?php echo $id == $j_id ? ' selected' : ''; ?>><?php echo mfc_h($code); ?></option><?php } ?>
         </select></div>
-        <div class="col-md-4"><label>Input type</label><select name="input_type" class="form-select" onchange="this.form.submit()">
+        <div><label>Input type</label><select name="input_type" class="form-select" onchange="this.form.submit()">
           <?php foreach (mf_input_types($db) as $it) { ?><option value="<?php echo mfc_h($it); ?>"<?php echo strcasecmp($it, $input_type) == 0 ? ' selected' : ''; ?>><?php echo mfc_h($it); ?></option><?php } ?>
         </select></div>
       </form>
 
-      <?php if ($cust_id && $j_id && !$rows) { ?>
-        <div class="card-x">No file movement is configured for this journal and input type. <a href="<?php echo mfc_h($_COOKIE['set_url']); ?>/addmovefiles">Add File Movement</a></div>
-      <?php } elseif ($rows) { ?>
+      <?php if (!$cust_id || !$j_id) { ?>
+        <div class="box quiet">Choose a customer and a journal to see its file movements.</div>
+      <?php } elseif (!$rows) { ?>
+        <div class="box quiet">No file movement is configured for this journal and input type. <a href="<?php echo mfc_h($_COOKIE['set_url']); ?>/addmovefiles">Add File Movement</a></div>
+      <?php } else { ?>
         <div class="tabs">
-          <?php foreach ($project_status_types as $st => $label) { if (empty($rows[$st])) { continue; } ?><button type="button" data-st="<?php echo mfc_h($st); ?>"><?php echo mfc_h($label); ?></button><?php } ?>
+          <?php foreach ($project_status_types as $st => $label) { if (empty($rows[$st])) { continue; }
+            $n = 0; foreach ($rows[$st] as $list) { $n += count(array_filter($list, $used)); } ?>
+            <button type="button" data-st="<?php echo mfc_h($st); ?>"><?php echo mfc_h($label); ?> <span class="badge-n<?php echo $n ? '' : ' zero'; ?>"><?php echo $n; ?></span></button>
+          <?php } ?>
         </div>
-        <label class="mb-2"><input type="checkbox" id="mfc-all"> Show destinations that move nothing</label>
+
         <?php foreach ($project_status_types as $st => $label) { if (empty($rows[$st])) { continue; } ?>
           <div class="pane" data-st="<?php echo mfc_h($st); ?>" hidden>
-          <?php foreach ($rows[$st] as $src => $list) { ?>
-            <div class="card-x">
-              <b>From <?php echo mfc_h(isset($dept[$src]) ? $dept[$src] : $src); ?></b>
-              <table>
-                <tr><th style="width:170px">To</th><th>Files (tex|pdf)</th><th>Optional</th><th>Folders</th><th style="width:90px">Cut</th></tr>
-                <?php foreach ($list as $x) { $empty = $x['move_files'].$x['optional_files'].$x['move_folders'] === ''; ?>
-                <tr class="mv<?php echo $empty ? ' empty' : ''; ?>" data-id="<?php echo (int)$x['f_id']; ?>">
-                  <td><?php echo mfc_h(isset($dept[$x['dept_id']]) ? $dept[$x['dept_id']] : $x['dept_id']); ?></td>
-                  <td><input type="text" class="form-control form-control-sm" data-k="files" maxlength="125" value="<?php echo mfc_h($x['move_files']); ?>"></td>
-                  <td><input type="text" class="form-control form-control-sm" data-k="optional" maxlength="125" value="<?php echo mfc_h($x['optional_files']); ?>"></td>
-                  <td><input type="text" class="form-control form-control-sm" data-k="folders" maxlength="125" value="<?php echo mfc_h($x['move_folders']); ?>"></td>
-                  <td><input type="checkbox" data-k="cut"<?php echo $x['cut_move'] ? ' checked' : ''; ?>></td>
-                </tr>
-                <?php } ?>
-              </table>
+          <?php $idle = array(); foreach ($rows[$st] as $src => $list) {
+            $active = count(array_filter($list, $used)); if (!$active) { $idle[$src] = $dname($src); } ?>
+            <div class="box card-x<?php echo $active ? '' : ' idle'; ?>" data-src="<?php echo (int)$src; ?>">
+              <div class="card-h">
+                <div class="from">From<span><?php echo mfc_h($dname($src)); ?></span></div>
+                <select class="form-select form-select-sm add">
+                  <option value="">+ Add a destination&hellip;</option>
+                  <?php foreach ($list as $x) { if (!$used($x)) { ?><option value="<?php echo (int)$x['f_id']; ?>"><?php echo mfc_h($dname($x['dept_id'])); ?></option><?php } } ?>
+                </select>
+              </div>
+              <div class="grid gh"><div>To department</div><div>Mandatory files</div><div>Optional files</div><div>Folders</div><div class="cut">Cut mandatory</div><div class="cut">Cut optional</div></div>
+              <?php foreach ($list as $x) { ?>
+                <div class="grid mv<?php echo $used($x) ? '' : ' empty'; ?>" data-id="<?php echo (int)$x['f_id']; ?>">
+                  <div class="to">&rarr; <?php echo mfc_h($dname($x['dept_id'])); ?></div>
+                  <div><input type="text" class="form-control" data-k="files" maxlength="125" placeholder="e.g. docx|pdf" value="<?php echo mfc_h($x['move_files']); ?>"></div>
+                  <div><input type="text" class="form-control" data-k="optional" maxlength="125" placeholder="e.g. zip" value="<?php echo mfc_h($x['optional_files']); ?>"></div>
+                  <div><input type="text" class="form-control" data-k="folders" maxlength="125" placeholder="folder name" value="<?php echo mfc_h($x['move_folders']); ?>"></div>
+                  <div class="cut"><input type="checkbox" data-k="cut" title="Move the mandatory files and folders instead of copying"<?php echo $x['cut_move'] ? ' checked' : ''; ?>></div>
+                  <div class="cut"><input type="checkbox" data-k="cutopt" title="Move the optional files instead of copying"<?php echo $x['cut_optional'] ? ' checked' : ''; ?>></div>
+                </div>
+              <?php } ?>
+            </div>
+          <?php } ?>
+          <?php if ($idle) { ?>
+            <div class="box quiet">Nothing is moved from these departments yet. Click one to set it up:
+              <?php foreach ($idle as $src => $name) { ?><button type="button" class="open-src" data-src="<?php echo (int)$src; ?>">+ <?php echo mfc_h($name); ?></button><?php } ?>
             </div>
           <?php } ?>
           </div>
         <?php } ?>
 
-        <form method="post" id="mfc-save">
-          <input type="hidden" name="action" value="save"><input type="hidden" name="payload">
-          <button type="submit" class="btn btn-primary">Save changes</button>
+        <form method="post" id="mfc-copy" class="box">
+          <input type="hidden" name="action" value="copy">
+          <details>
+            <summary>Copy this setup (<?php echo mfc_h($input_type); ?>) to other journals</summary>
+            <div class="copy-body">
+              <div class="sub">The chosen journals' movements for these departments are replaced. Save your changes first.</div>
+              <div class="d-flex gap-3 align-items-center mt-2 flex-wrap">
+                <input type="search" id="mfc-find" class="form-control form-control-sm" style="max-width:220px" placeholder="Find a journal">
+                <label><input type="checkbox" id="mfc-every"> <b>Select all shown</b></label>
+              </div>
+              <div class="targets">
+                <?php foreach ($journals as $id => $code) { if ($id == $j_id) { continue; } ?><label><input type="checkbox" name="targets[]" value="<?php echo (int)$id; ?>"> <?php echo mfc_h($code); ?></label><?php } ?>
+              </div>
+              <button type="submit" class="btn btn-warning btn-sm">Copy setup</button>
+            </div>
+          </details>
         </form>
 
-        <form method="post" id="mfc-copy" class="card-x mt-4">
-          <input type="hidden" name="action" value="copy">
-          <b>Copy this journal's configuration (<?php echo mfc_h($input_type); ?>) to other journals</b>
-          <p class="text-muted mb-2">The selected journals' movements for the departments shown above are replaced. Save your changes first.</p>
-          <label><input type="checkbox" id="mfc-every"> <b>All journals</b></label>
-          <div class="targets my-2">
-            <?php foreach ($journals as $id => $code) { if ($id == $j_id) { continue; } ?><label><input type="checkbox" name="targets[]" value="<?php echo (int)$id; ?>"> <?php echo mfc_h($code); ?></label><?php } ?>
-          </div>
-          <button type="submit" class="btn btn-warning">Copy configuration</button>
+        <form method="post" id="mfc-save" class="savebar">
+          <input type="hidden" name="action" value="save"><input type="hidden" name="payload">
+          <b id="mfc-count">No unsaved changes</b>
+          <button type="button" id="mfc-undo" class="btn btn-outline-secondary" disabled>Discard</button>
+          <button type="submit" id="mfc-go" class="btn btn-primary" disabled>Save changes</button>
         </form>
       <?php } ?>
     </div>
@@ -193,28 +246,59 @@ if ($cust_id && $j_id) {
     <?php echo scripts(); ?>
 <script>
 (function ($) {
-  function show(st) { $('.mfc .tabs button').removeClass('on').filter('[data-st="' + st + '"]').addClass('on'); $('.mfc .pane').prop('hidden', true).filter('[data-st="' + st + '"]').prop('hidden', false); }
+  var KEY = 'mfcStage', leaving = false;
+  function show(st) {
+    $('.mfc .tabs button').removeClass('on').filter('[data-st="' + st + '"]').addClass('on');
+    $('.mfc .pane').prop('hidden', true).filter('[data-st="' + st + '"]').prop('hidden', false);
+    try { sessionStorage.setItem(KEY, st); } catch (e) {}
+  }
   $('.mfc .tabs button').on('click', function () { show($(this).data('st')); });
-  if ($('.mfc .tabs button').length) { show($('.mfc .tabs button').first().data('st')); }
-  $('#mfc-all').on('change', function () { $('.mfc').toggleClass('all', this.checked); });
-  $('#mfc-every').on('change', function () { $('#mfc-copy [name="targets[]"]').prop('checked', this.checked); });
+  if ($('.mfc .tabs button').length) {
+    var last = null; try { last = sessionStorage.getItem(KEY); } catch (e) {}
+    show($('.mfc .tabs button[data-st="' + last + '"]').length ? last : $('.mfc .tabs button').first().data('st'));
+  }
+  $('.mfc .add').on('change', function () {
+    if (!this.value) { return; }
+    $(this).closest('.card-x').find('.mv[data-id="' + this.value + '"]').addClass('shown').find('input[type=text]').first().focus();
+    $(this).find('option:selected').remove(); this.value = '';
+  });
+  $('.mfc .open-src').on('click', function () {
+    var $card = $(this).closest('.pane').find('.card-x[data-src="' + $(this).data('src') + '"]').addClass('shown');
+    $(this).remove(); $card[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
   function dirty(el) { return el.type === 'checkbox' ? el.checked !== el.defaultChecked : el.value !== el.defaultValue; }
+  function changed() { return $('.mfc .mv').filter(function () { return $(this).find('[data-k]').toArray().some(dirty); }); }
+  function refresh() {
+    var $c = changed(), n = $c.length;
+    $('.mfc .mv').removeClass('changed'); $c.addClass('changed');
+    $('#mfc-count').text(n ? n + ' unsaved change' + (n === 1 ? '' : 's') : 'No unsaved changes');
+    $('#mfc-go, #mfc-undo').prop('disabled', !n);
+  }
+  $(document).on('input change', '.mfc [data-k]', refresh);
+  $('#mfc-undo').on('click', function () {
+    $('.mfc .mv [data-k]').each(function () { if (this.type === 'checkbox') { this.checked = this.defaultChecked; } else { this.value = this.defaultValue; } });
+    refresh();
+  });
   /* only the edited rows are posted: a journal has far more inputs than PHP's max_input_vars allows */
   $('#mfc-save').on('submit', function (e) {
     var out = {}, n = 0;
-    $('.mfc tr.mv').each(function () {
-      var $in = $(this).find('[data-k]');
-      if (!$in.toArray().some(dirty)) { return; }
-      var row = {}; $in.each(function () { row[$(this).data('k')] = this.type === 'checkbox' ? (this.checked ? 1 : 0) : this.value; });
+    changed().each(function () {
+      var row = {}; $(this).find('[data-k]').each(function () { row[$(this).data('k')] = this.type === 'checkbox' ? (this.checked ? 1 : 0) : this.value; });
       out[$(this).data('id')] = row; n++;
     });
-    if (!n) { e.preventDefault(); alert('Nothing was changed.'); return; }
-    this.payload.value = JSON.stringify(out);
+    if (!n) { e.preventDefault(); return; }
+    leaving = true; this.payload.value = JSON.stringify(out);
   });
+  window.addEventListener('beforeunload', function (e) { if (!leaving && changed().length) { e.preventDefault(); e.returnValue = ''; } });
+  $('#mfc-find').on('input', function () {
+    var q = $.trim(this.value).toLowerCase();
+    $('#mfc-copy .targets label').each(function () { $(this).toggle($(this).text().toLowerCase().indexOf(q) !== -1); });
+  }).on('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); } });
+  $('#mfc-every').on('change', function () { $('#mfc-copy .targets label:visible input').prop('checked', this.checked); });
   $('#mfc-copy').on('submit', function (e) {
     var n = $(this).find('[name="targets[]"]:checked').length;
     if (!n) { e.preventDefault(); alert('Select at least one journal.'); return; }
-    if (!confirm('Replace the file movement configuration of ' + n + ' journal(s)? This cannot be undone.')) { e.preventDefault(); }
+    if (!confirm('Replace the file movement setup of ' + n + ' journal(s)? This cannot be undone.')) { e.preventDefault(); }
   });
 })(jQuery);
 </script>

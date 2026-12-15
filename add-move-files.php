@@ -14,12 +14,13 @@ $clone_vals = null;
 $mfn_existing = array();
 if ($clone_src) {
     $clone_vals = array('cust_id' => $clone_src['cust_id'], 'j_id' => $clone_src['j_id'], 'dept_id' => $clone_src['dept_id'], 'input_type' => isset($clone_src['input_type']) ? $clone_src['input_type'] : 'Word');
-    $cl_rows = $db->query("SELECT stage, dept_id, move_files, optional_files, move_name_rules, move_folders, cut_move FROM inw_move_files_dept_wise WHERE mf_id = ".(int)$clone_src['mf_id']);
+    $cl_rows = $db->query("SELECT stage, dept_id, move_files, optional_files, move_name_rules, move_folders, cut_move, cut_optional FROM inw_move_files_dept_wise WHERE mf_id = ".(int)$clone_src['mf_id']);
     while ($cl_rows && ($cl = $cl_rows->fetch_assoc())) {
         $clone_vals['files['.$cl['stage'].']['.$cl['dept_id'].']'] = $cl['move_files'];
         $clone_vals['folders['.$cl['stage'].']['.$cl['dept_id'].']'] = $cl['move_folders'];
         $clone_vals['optional['.$cl['stage'].']['.$cl['dept_id'].']'] = $cl['optional_files'];
         $clone_vals['cutmove['.$cl['stage'].']['.$cl['dept_id'].']'] = $cl['cut_move'];
+        $clone_vals['cutopt['.$cl['stage'].']['.$cl['dept_id'].']'] = $cl['cut_optional'];
         if (!empty($cl['move_name_rules'])) {
             $mfn_existing[$cl['stage']][$cl['dept_id']] = $cl['move_name_rules'];
         }
@@ -63,9 +64,10 @@ exit; */
         foreach ($sub_files as $deptid_key => $files_val) {
 			// echo $files_val;
 
-             $rules_json = mfn_rules_from_post($files_val, isset($_POST['rules'][$stagekey][$deptid_key]) ? $_POST['rules'][$stagekey][$deptid_key] : array());
+             $files_val = mf_clean_list($files_val);
+          $rules_json = mfn_rules_from_post($files_val, isset($_POST['rules'][$stagekey][$deptid_key]) ? $_POST['rules'][$stagekey][$deptid_key] : array());
              $rules_sql  = $rules_json === null ? 'NULL' : "'" . $db->real_escape_string($rules_json) . "'";
-             $insert_query_mov_files = "INSERT INTO `inw_move_files_dept_wise` (`mf_id`, `stage`, `dept_id`,move_files,optional_files,move_name_rules,move_folders,cut_move,created_by) VALUES ('" . $mf_id . "', '" . $stagekey . "', '" . $deptid_key . "', '" . $files_val . "', '" . $db->real_escape_string(mf_clean_optional($files_val, isset($_POST['optional'][$stagekey][$deptid_key]) ? $_POST['optional'][$stagekey][$deptid_key] : '')) . "'," . $rules_sql . ",'" . $_POST['folders'][$stagekey][$deptid_key] . "'," . (empty($_POST['cutmove'][$stagekey][$deptid_key]) ? 0 : 1) . ",'" . $_COOKIE['user_id'] . "');";
+             $insert_query_mov_files = "INSERT INTO `inw_move_files_dept_wise` (`mf_id`, `stage`, `dept_id`,move_files,optional_files,move_name_rules,move_folders,cut_move,cut_optional,created_by) VALUES ('" . $mf_id . "', '" . $stagekey . "', '" . $deptid_key . "', '" . $files_val . "', '" . $db->real_escape_string(mf_clean_optional($files_val, isset($_POST['optional'][$stagekey][$deptid_key]) ? $_POST['optional'][$stagekey][$deptid_key] : '')) . "'," . $rules_sql . ",'" . mf_clean_list($_POST['folders'][$stagekey][$deptid_key]) . "'," . (empty($_POST['cutmove'][$stagekey][$deptid_key]) ? 0 : 1) . "," . (empty($_POST['cutopt'][$stagekey][$deptid_key]) ? 0 : 1) . ",'" . $_COOKIE['user_id'] . "');";
             $db->query($insert_query_mov_files) or die($db->error);
    
   }
@@ -314,7 +316,8 @@ exit; */
                             Folder<input name="folders[<?php echo $id; ?>][<?php echo $row['dept_code']; ?>]" id="form-field-icon-1" type="text" class="form-control" style="height: 30px">
                         </div>
                         <div class="col-6 col-lg-4 mf-cutbox">
-                            <label style="font-weight:normal;margin:0;" title="Move instead of copy: the files and folders of this movement are removed from the source folder once they are in the destination"><input type="checkbox" name="cutmove[<?php echo $id; ?>][<?php echo $row['dept_code']; ?>]" value="1"> Cut (move)</label>
+                            <label style="font-weight:normal;margin:0;" title="Move instead of copy: the mandatory files and the folders of this movement are removed from the source folder once they are in the destination"><input type="checkbox" name="cutmove[<?php echo $id; ?>][<?php echo $row['dept_code']; ?>]" value="1"> Cut mandatory</label>
+                            <label style="font-weight:normal;margin:0;" title="Move instead of copy: the optional files of this movement are removed from the source folder once they are in the destination"><input type="checkbox" name="cutopt[<?php echo $id; ?>][<?php echo $row['dept_code']; ?>]" value="1"> Cut optional</label>
                         </div>
                     </div>
 				<?php } ?>

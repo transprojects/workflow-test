@@ -3,7 +3,7 @@
 /* tidy table-like layout for the department rows (Add / Edit Move Files) */
 #accordion .panel-body{padding:4px 2px 10px;}
 #accordion .panel-body > .col-lg-12{max-width:100%;}
-#accordion .mf-head,#accordion .d-md-flex.mf-row:not(.mf-hidden){display:grid !important;grid-template-columns:190px minmax(0,1fr) minmax(0,.8fr) minmax(0,1fr) 110px;gap:12px;align-items:center;margin-bottom:0 !important;padding:7px 10px;border-bottom:1px solid #eef1f5;}
+#accordion .mf-head,#accordion .d-md-flex.mf-row:not(.mf-hidden){display:grid !important;grid-template-columns:190px minmax(0,1fr) minmax(0,.8fr) minmax(0,1fr) 150px;gap:12px;align-items:center;margin-bottom:0 !important;padding:7px 10px;border-bottom:1px solid #eef1f5;}
 #accordion .mf-head{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#6b7785;border-bottom:2px solid #dfe5ec;padding-bottom:9px;}
 #accordion .d-md-flex.mf-row:hover{background:#f7f9fc;}
 #accordion .d-md-flex.mf-row > label{width:auto !important;max-width:none;margin:0;font-size:13px !important;font-weight:600;color:#1f2d3d;text-transform:none !important;}
@@ -15,6 +15,7 @@
 .mf-toggle-bar .mf-note{font-size:12px;color:#6b7785;}
 /* Cut (move) switch: last column, shown once the row has a Files / Folder entry */
 #accordion .mf-cutbox label{font-size:12px;line-height:1.3;font-weight:600;text-transform:none;color:#55657a;display:inline-flex;align-items:center;gap:8px;white-space:nowrap;cursor:pointer;}
+#accordion .d-md-flex.mf-row > .mf-cutbox{display:flex;flex-direction:column;align-items:flex-start;gap:6px;}
 #accordion .mf-cutbox.mf-cut-off{visibility:hidden;}
 @media (max-width:767px){#accordion .mf-head{display:none !important;}#accordion .d-md-flex.mf-row{grid-template-columns:1fr;gap:6px;padding:10px 4px;}}
 /* stages as tabs instead of a stacked accordion: one line, pill style */
@@ -220,4 +221,15 @@
     var lastSrc; setInterval(function () { var v = $('#dept_id').val(); if (v !== lastSrc) { lastSrc = v; applySelf(); applyNext(); } }, 400);
     $('#j_id').on('change', function () { setTimeout(load, 300); }); $('#input_type').on('change', function () { load(); }); });
 })(window.jQuery);
+</script>
+<script>
+/* link to the centralized page (All Departments View), carrying the customer / journal / input type chosen here */
+$(function () {
+  var $a = $('<a class="mf-central" style="display:inline-block;margin:6px 0 2px;font-weight:700;color:#1b6ca8;">Open All Departments View (centralized file movement) &rarr;</a>');
+  function href() {
+    return '<?php echo htmlspecialchars($_COOKIE['set_url'], ENT_QUOTES); ?>/centralmovefiles?' + $.param({ cust_id: $('#cust_id').val() || '', j_id: $('#j_id').val() || '', input_type: $('#input_type').val() || 'Word' });
+  }
+  $a.attr('href', href()).on('mousedown click focus', function () { $a.attr('href', href()); });
+  $('#accordion').before($a);
+});
 </script>

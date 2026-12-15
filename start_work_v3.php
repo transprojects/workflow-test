@@ -4617,7 +4617,7 @@ function frcopy($src, $dest){
 			{ 
 				touch("$dest/" . $f->getFilename(), $dt);
 			}
-			mf_cut_source($f->getRealPath(), "$dest/" . $f->getFilename());
+			mf_cut_source($f->getRealPath(), "$dest/" . $f->getFilename(), true);
 						
         } else if(!$f->isDot() && $f->isDir()) {
             frcopy($f->getRealPath(), "$dest/$f");
@@ -5057,13 +5057,14 @@ if (!$fe_info || empty($fe_info['mf_id'])) { fml_add('NOTE', 'SKIPPED', '', $src
 //// According to New configuration we are moving the files /////
 $cur_stage = preg_replace('/[0-9]+/', '', $post['stage']);
 require_once __DIR__ . '/includes/mf_cut.php'; mf_cut_ensure($db);
- $fef_query = "SELECT move_files,optional_files,move_name_rules,move_folders,cut_move,dept_id FROM `inw_move_files_dept_wise` WHERE mf_id = '".$fe_info['mf_id']."' AND stage = '".$cur_stage."';";
+ $fef_query = "SELECT move_files,optional_files,move_name_rules,move_folders,cut_move,cut_optional,dept_id FROM `inw_move_files_dept_wise` WHERE mf_id = '".$fe_info['mf_id']."' AND stage = '".$cur_stage."';";
 $fef_result = $db->query($fef_query) or ($db->error);
 if ($fe_info && !empty($fe_info['mf_id']) && $fef_result && $fef_result->num_rows == 0) { fml_add('NOTE', 'SKIPPED', '', $src, '', 'A file movement exists for this customer / journal / department, but it has no destination for stage ' . $cur_stage . ', so no files were copied to the next department.'); }
 while($fef_info = $fef_result->fetch_assoc())
 {
+	require_once __DIR__.'/includes/mf_optional.php'; $fef_info['move_files'] = mf_clean_list($fef_info['move_files']); $fef_info['move_folders'] = mf_clean_list($fef_info['move_folders']);   /* a box with only spaces is empty */
+	mf_cut_set($fef_info);   /* Move Files Cut options of this row - read before the two lists are merged */
 	$fef_info['move_files'] = mf_merge_files($fef_info['move_files'], $fef_info['optional_files']);   /* required + optional files are all copied */
-	mf_cut_set(!empty($fef_info['cut_move']));   /* Move Files option Cut: files / folders of this movement are moved, not copied */
 	/// Create the dept destination folder /////
 	$dept_result = $db->query("SELECT dept_name FROM adm_dept_master WHERE dept_code = ".$fef_info['dept_id'].";");
 	$dept_name = $dept_result ? $dept_result->fetch_assoc() : null;

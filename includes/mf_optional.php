@@ -14,6 +14,14 @@ function mf_optional_ensure($db)
 	}
 }
 
+/* "pdf| |zip " -> "pdf|zip"; a box holding only spaces means nothing (it must never create a destination folder) */
+function mf_clean_list($s)
+{
+	$out = array();
+	foreach (explode('|', (string)$s) as $e) { $t = trim($e); if ($t !== '') { $out[] = $t; } }
+	return implode('|', $out);
+}
+
 /* "tex|docx" + "pdf|tex" -> "tex|docx|pdf" (required first, no duplicates, as typed) */
 function mf_merge_files($required, $optional)
 {
