@@ -4720,7 +4720,7 @@ while($fef_info = $fef_result->fetch_assoc())
 }
 
 
-if($post['cust_id']==42 && $post['status']==1 && $post['stage']='FP' && $post['department_id']==1 )
+if($post['cust_id']==42 && $post['status']==1 && $post['stage']=='FP' && $post['department_id']==1 )
 		{
 			$ps2pdf='PS2PDF.bat';
 			$xmltopdf='XML2PDF.bat';

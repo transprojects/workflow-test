@@ -1,7 +1,8 @@
 <?php /* Revise / Final booking page template - included at page level by rev_project.php / fin_project.php (data: $o from bk_run) */
 	$bk_kind = $o['kind']; $bk_app = $o['app_res'];
 	$bk_isfin = ($bk_kind === 'FIN');
-	$bk_title = $bk_kind === 'JSTAGE' ? 'Book JSTAGE Article' : ($bk_isfin ? 'Book Final Article' : 'Book Revise Article');
+	$bk_name = $bk_kind === 'JSTAGE' ? 'JSTAGE' : ($bk_isfin ? 'Final' : ($bk_kind === 'PMC' ? 'PMC' : 'Revise'));
+	$bk_title = 'Book '.$bk_name.' Article';
 	$bk_booked = $bk_kind.$o['revision_count'];
 	$bk_back = $_COOKIE['set_url'].'/underclientreview';
 	$bk_fmt = function ($d) { return ($d && $d !== '0000-00-00' && strtotime($d)) ? date('d-m-Y', strtotime($d)) : '-'; };
@@ -31,7 +32,7 @@
       <div class="bk-hero">
         <div class="bk-bar">
           <a class="bk-back" href="<?php echo bk_h($bk_back); ?>" title="Back to Under Client Review"><i class="fa fa-arrow-left"></i></a>
-          <div><h1 class="bk-title"><?php echo bk_h($bk_title); ?></h1><div class="bk-crumb"><a href="<?php echo bk_h($bk_back); ?>">Under Client Review</a> &rsaquo; <?php echo ($bk_kind === 'JSTAGE' ? 'JSTAGE' : ($bk_isfin ? 'Final' : 'Revise')); ?></div></div>
+          <div><h1 class="bk-title"><?php echo bk_h($bk_title); ?></h1><div class="bk-crumb"><a href="<?php echo bk_h($bk_back); ?>">Under Client Review</a> &rsaquo; <?php echo $bk_name; ?></div></div>
           <span class="bk-sp"></span><span class="bk-id" title="<?php echo bk_h($bk_app['pub_id']); ?>">#<?php echo bk_h($bk_app['pub_id']); ?></span>
         </div>
         <div class="bk-sum">
@@ -65,13 +66,13 @@
             <div class="bk-f" data-f="recv_dt"><label for="recv_dt">Received date<i>*</i></label><input type="text" id="recv_dt" name="recv_dt" class="date-picker" value="<?php echo date('d-m-Y'); ?>" /><div class="bk-msg"></div></div>
             <div class="bk-f" data-f="due_dt"><label for="due_dt">Due date<i>*</i></label><input type="text" id="due_dt" name="due_dt" class="date-picker" value="<?php echo date('d-m-Y'); ?>" /><div class="bk-msg"></div></div>
             <div class="bk-f" data-f="correction_pages"><label for="correction_pages"><?php echo ($bk_kind === 'REV' ? 'Correction pages' : 'Pages'); ?><i>*</i></label><input type="number" min="0" step="1" id="correction_pages" name="correction_pages" value="<?php echo (int)$bk_app['page_count']; ?>" /><div class="bk-msg"></div></div>
-            <div class="bk-f"><label>Stage</label><div class="bk-static"><?php echo bk_h($bk_booked); ?> &nbsp;<span style="font-weight:600;font-size:12px;color:#8a6d3b;">(<?php echo ($bk_kind === 'JSTAGE' ? 'JSTAGE' : ($bk_isfin ? 'Final' : 'Revise')); ?>)</span></div></div>
+            <div class="bk-f"><label>Stage</label><div class="bk-static"><?php echo bk_h($bk_booked); ?> &nbsp;<span style="font-weight:600;font-size:12px;color:#8a6d3b;">(<?php echo $bk_name; ?>)</span></div></div>
             <div class="bk-f w6" data-f="wf_id"><label for="wf_id">Workflow<i>*</i></label>
               <select id="wf_id" name="wf_id">
                 <option value="">- Select -</option>
                 <?php foreach ($o['wfmap'] as $bk_id => $bk_w) { ?><option value="<?php echo bk_h($bk_id); ?>"<?php echo ((string)$bk_id === (string)$bk_sel) ? ' selected' : ''; ?>><?php echo bk_h($bk_w['name']); ?></option><?php } ?>
               </select><div class="bk-msg"></div></div>
-            <div class="bk-f w12"><label for="instructions">Instructions</label><textarea id="instructions" name="instructions" placeholder="Anything the first department should know about this <?php echo ($bk_kind === 'JSTAGE' ? 'JSTAGE round' : ($bk_isfin ? 'final' : 'revision')); ?> (optional)"></textarea></div>
+            <div class="bk-f w12"><label for="instructions">Instructions</label><textarea id="instructions" name="instructions" placeholder="Anything the first department should know about this <?php echo ($bk_kind === 'JSTAGE' ? 'JSTAGE round' : ($bk_isfin ? 'final' : ($bk_kind === 'PMC' ? 'PMC round' : 'revision'))); ?> (optional)"></textarea></div>
           </div>
 
           <h2 class="bk-h">What happens when you book</h2>

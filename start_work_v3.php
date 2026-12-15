@@ -4577,6 +4577,7 @@ function rcopy($src, $dest, $accept_files_list, $suffix, $customer_id, $pub_id, 
                             touch($dfn, $dt);
                         }
                         fml_add('FILE', 'MOVED', $new_filename, $sfn, $dfn, '', @filesize($dfn));
+                        mf_cut_source($sfn, $dfn);
                     }
                 }
             }
@@ -4616,6 +4617,7 @@ function frcopy($src, $dest){
 			{ 
 				touch("$dest/" . $f->getFilename(), $dt);
 			}
+			mf_cut_source($f->getRealPath(), "$dest/" . $f->getFilename());
 						
         } else if(!$f->isDot() && $f->isDir()) {
             frcopy($f->getRealPath(), "$dest/$f");
@@ -5054,12 +5056,14 @@ if (!$fe_info || empty($fe_info['mf_id'])) { fml_add('NOTE', 'SKIPPED', '', $src
 
 //// According to New configuration we are moving the files /////
 $cur_stage = preg_replace('/[0-9]+/', '', $post['stage']);
- $fef_query = "SELECT move_files,optional_files,move_name_rules,move_folders,dept_id FROM `inw_move_files_dept_wise` WHERE mf_id = '".$fe_info['mf_id']."' AND stage = '".$cur_stage."';";
+require_once __DIR__ . '/includes/mf_cut.php'; mf_cut_ensure($db);
+ $fef_query = "SELECT move_files,optional_files,move_name_rules,move_folders,cut_move,dept_id FROM `inw_move_files_dept_wise` WHERE mf_id = '".$fe_info['mf_id']."' AND stage = '".$cur_stage."';";
 $fef_result = $db->query($fef_query) or ($db->error);
 if ($fe_info && !empty($fe_info['mf_id']) && $fef_result && $fef_result->num_rows == 0) { fml_add('NOTE', 'SKIPPED', '', $src, '', 'A file movement exists for this customer / journal / department, but it has no destination for stage ' . $cur_stage . ', so no files were copied to the next department.'); }
 while($fef_info = $fef_result->fetch_assoc())
 {
 	$fef_info['move_files'] = mf_merge_files($fef_info['move_files'], $fef_info['optional_files']);   /* required + optional files are all copied */
+	mf_cut_set(!empty($fef_info['cut_move']));   /* Move Files option Cut: files / folders of this movement are moved, not copied */
 	/// Create the dept destination folder /////
 	$dept_result = $db->query("SELECT dept_name FROM adm_dept_master WHERE dept_code = ".$fef_info['dept_id'].";");
 	$dept_name = $dept_result ? $dept_result->fetch_assoc() : null;
@@ -5232,6 +5236,7 @@ while($fef_info = $fef_result->fetch_assoc())
 	
 	
 	
+		mf_cut_set(false);
 		//zip directory check validation //	
 		$dest_errc = $_POST['work_dir'].$post['volume_folder']."/".$post['pub_id']."/".$post['stage']."/Delivery/";   // destination folder or file 
 		
@@ -5287,7 +5292,7 @@ while($fef_info = $fef_result->fetch_assoc())
 }
 
 
-if($post['cust_id']==42 && $post['status']==1 && $post['stage']='FP' && $post['department_id']==1 )
+if($post['cust_id']==42 && $post['status']==1 && $post['stage']=='FP' && $post['department_id']==1 )
 		{
 			$ps2pdf='PS2PDF.bat';
 			$xmltopdf='XML2PDF.bat';

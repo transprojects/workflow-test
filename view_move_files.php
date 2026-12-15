@@ -35,6 +35,9 @@ lu_delete($db, 'inw_move_files', 'mf_id', 'File movement config', array(), 'mana
           <div class="col-12 col-sm-6 col-md-2 mt-5 mt-sm-0">
             <div class="row d-flex justify-content-sm-end pe-2">
               <div class="col-3 articlebtns me-3">
+                <a href="<?php echo $_COOKIE['set_url'];?>/centralmovefiles">
+                  <button type="button">All Departments View</button>
+                </a>
                 <a href="<?php echo $_COOKIE['set_url'];?>/addmovefiles">
                   <button type="button">+ Add File Movement</button>
                 </a>

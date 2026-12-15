@@ -1,5 +1,5 @@
 <?php
-/* Revise / Final booking (rev_project.php, fin_project.php): shared page layout, file-flow listing and the "article booked" e-mail.
+/* Revise / Final / PMC booking (rev_project.php, fin_project.php, pmc_project.php): shared page layout, file-flow listing and the "article booked" e-mail.
  * Recipients (To / CC / BCC) live in wf_settings (sw_book_*) and are edited on sw_switch_settings.php; every booking is logged in sw_book_log. */
 
 require_once __DIR__.'/sw_switch_lib.php';
@@ -8,6 +8,22 @@ function bk_h($v) { return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8'); }
 
 /* folders that stay behind when the previous stage's files are moved (same list rmove() uses) */
 function bk_skip_folders() { return array('Delivery', 'CE', 'PRQC', 'DELIVERY-ELX', 'CE-ELX', 'PRQC-ELX', 'XML-ELX', 'XML'); }
+
+/* Department folders a new round takes over from the previous stage: ftp_customer_stage.add_dept of this customer + stage (the same setting the
+   automation download scripts use). Those folders are moved; every other folder stays in the previous stage and is not created in the new one.
+   null = nothing is configured for this customer / stage, so the old rule (bk_skip_folders) applies. */
+function bk_carry_folders($db, $cust_id, $stage)
+{
+	$r = $db->query("SELECT add_dept FROM ftp_customer_stage WHERE cust_id = ".(int)$cust_id." AND FIND_IN_SET('".$db->real_escape_string($stage)."', REPLACE(stage, ' ', '')) AND TRIM(IFNULL(add_dept, '')) <> '' LIMIT 1");
+	$x = $r ? $r->fetch_assoc() : null;
+	if (!$x) { return null; }
+	$codes = array_filter(array_map('intval', explode(',', $x['add_dept'])));
+	if (!$codes) { return null; }
+	$out = array();
+	$r = $db->query("SELECT dept_name FROM adm_dept_master WHERE dept_code IN (".implode(',', $codes).")");
+	while ($r && ($d = $r->fetch_assoc())) { $out[] = strtolower(trim($d['dept_name'])); }
+	return $out ? $out : null;
+}
 
 function bk_count_files($dir)
 {
@@ -19,7 +35,7 @@ function bk_count_files($dir)
 }
 
 /* what is in the previous stage's folder, split into what will move and what stays behind (call it BEFORE the move) */
-function bk_file_flow($src)
+function bk_file_flow($src, $carry = null)
 {
 	$out = array('exists' => false, 'files' => array(), 'moved_folders' => array(), 'skipped_folders' => array(), 'moved_files' => 0);
 	if (!is_dir($src)) { return $out; }
@@ -31,7 +47,8 @@ function bk_file_flow($src)
 			if ($f->isFile()) { $out['files'][] = array($f->getFilename(), (int)$f->getSize()); }
 			elseif ($f->isDir()) {
 				$row = array($f->getFilename(), bk_count_files($f->getPathname()));
-				if (in_array($f->getFilename(), $skip, true)) { $out['skipped_folders'][] = $row; } else { $out['moved_folders'][] = $row; $out['moved_files'] += $row[1]; }
+				$stays = $carry === null ? in_array($f->getFilename(), $skip, true) : !in_array(strtolower($f->getFilename()), $carry, true);
+				if ($stays) { $out['skipped_folders'][] = $row; } else { $out['moved_folders'][] = $row; $out['moved_files'] += $row[1]; }
 			}
 		}
 	} catch (Exception $e) { }
@@ -62,7 +79,7 @@ function bk_wf_map($db, $names_csv)
        wf_name, depts[], first_dept, flow (bk_file_flow before the move), src, dest, user_id, user_name, upload_url      -> returns the mail status text */
 function bk_build_mail($c)
 {
-	$kindname = $c['kind'] === 'FIN' ? 'Final' : ($c['kind'] === 'JSTAGE' ? 'JSTAGE' : 'Revise');
+	$kindname = $c['kind'] === 'FIN' ? 'Final' : ($c['kind'] === 'JSTAGE' ? 'JSTAGE' : ($c['kind'] === 'PMC' ? 'PMC' : 'Revise'));
 	$fmt = function ($d) { return ($d && $d !== '0000-00-00' && strtotime($d)) ? date('d-M-Y', strtotime($d)) : '-'; };
 	$row = function ($k, $v) { return '<tr><td style="padding:5px 14px 5px 0;color:#5b6b7b;vertical-align:top;white-space:nowrap;"><strong>'.$k.'</strong></td><td style="padding:5px 0;">'.$v.'</td></tr>'; };
 	$chain = array();
@@ -236,7 +253,7 @@ function bk_date($s)
 }
 
 /* moves the previous stage's files (and its sub-folders, except the ones that stay behind) into the new stage folder */
-function bk_move_files($src, $dest)
+function bk_move_files($src, $dest, $carry = null)
 {
 	if (!is_dir($src)) { return false; }
 	if (!is_dir($dest) && !@mkdir($dest, 0777, true)) { return false; }
@@ -246,14 +263,15 @@ function bk_move_files($src, $dest)
 		if ($f->isFile()) { @rename($f->getRealPath(), rtrim($dest, '/\\').'/'.$f->getFilename()); }
 		elseif ($f->isDir()) {
 			$to = rtrim($dest, '/\\').'/'.$f->getFilename();
-			if (in_array($f->getFilename(), $skip, true)) { if (!is_dir($to)) { @mkdir($to, 0777, true); } }	/* skipped folder: files stay behind, empty folder is created */
+			if ($carry !== null) { if (in_array(strtolower($f->getFilename()), $carry, true)) { bk_move_files($f->getRealPath(), $to); } }
+			elseif (in_array($f->getFilename(), $skip, true)) { if (!is_dir($to)) { @mkdir($to, 0777, true); } }	/* skipped folder: files stay behind, empty folder is created */
 			else { bk_move_files($f->getRealPath(), $to); }
 		}
 	}
 	return true;
 }
 
-/* handles the booking POST (and exits with a redirect), otherwise returns the data for booking_page.php. $kind = 'REV' (rev_project.php, /revarticles/<id>) or 'FIN' (fin_project.php, /finalarticles/<id>) */
+/* handles the booking POST (and exits with a redirect), otherwise returns the data for booking_page.php. $kind = 'REV' (rev_project.php, /revarticles/<id>), 'FIN' (fin_project.php, /finalarticles/<id>), 'PMC' (pmc_project.php, /pmcarticles/<id>) or 'JSTAGE' */
 function bk_run($kind)
 {
 	global $db;
@@ -270,10 +288,14 @@ function bk_run($kind)
 	$cust = $r ? $r->fetch_assoc() : array('cust_name' => '');
 	$r = $db->query("SELECT * FROM `adm_journals` WHERE j_id = ".(int)$app['j_id']);   /* * : j_jstage_wf only exists after the JSTAGE migration */
 	$jr = $r ? $r->fetch_assoc() : array('j_code' => '', 'j_name' => '', 'j_fin_wf' => '', 'j_rev_wf' => '', 'j_jstage_wf' => '');
+	/* PMC and JSTAGE rounds exist for IAP only */
+	if (($kind === 'PMC' || $kind === 'JSTAGE') && strcasecmp(trim((string)$cust['cust_name']), 'IAP') !== 0) { bk_fail('Not available', $kind.' booking is available for IAP articles only.', $back); }
 	$r = $db->query("SELECT r_id FROM inw_revisions_dtl WHERE inw_id = ".$id." AND `type` = '".$kind."'");
 	$count = ($r ? $r->num_rows : 0) + 1;
 	$booked = $kind.$count;
-	$wfmap = bk_wf_map($db, $is_fin ? $jr['j_fin_wf'] : ($kind === 'JSTAGE' ? (isset($jr['j_jstage_wf']) ? $jr['j_jstage_wf'] : '') : $jr['j_rev_wf']));
+	$wfmap = bk_wf_map($db, $is_fin ? $jr['j_fin_wf'] : ($kind === 'JSTAGE' ? (isset($jr['j_jstage_wf']) ? $jr['j_jstage_wf'] : '') : ($kind === 'PMC' ? (isset($jr['j_pmc_wf']) ? $jr['j_pmc_wf'] : '') : $jr['j_rev_wf'])));
+	if ($kind === 'PMC' && !$wfmap) { bk_fail('No PMC workflow', 'This journal has no PMC workflow yet. Choose one in Journals > Edit > PMC Workflow, then book again.', $back); }
+	$carry = bk_carry_folders($db, $app['cust_id'], $booked);
 	if ($kind === 'JSTAGE' && !$wfmap) { bk_fail('No JSTAGE workflow', 'This journal has no JSTAGE workflow yet. Choose one in Journals > Edit > JSTAGE Workflow, then book again.', $back); }
 
 	if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'insert') {
@@ -302,8 +324,8 @@ function bk_run($kind)
 
 		$base = $app['work_dir'].$app['volume_folder']."/".$app['pub_id']."/";
 		$src = $base.$app['stage']."/"; $dst = $base.$booked."/";
-		$flow = bk_file_flow($src);                       // what is in the previous stage, before it moves
-		bk_move_files($src, $dst);
+		$flow = bk_file_flow($src, $carry);               // what is in the previous stage, before it moves
+		bk_move_files($src, $dst, $carry);
 		if (!is_dir($dst.$dept_res['dept_name']) && !@mkdir($dst.$dept_res['dept_name'], 0777, true)) {
 			bk_fail('Could not create the folder', 'The '.$dept_res['dept_name'].' folder for '.$booked.' could not be created. The files may already have moved - please tell support.', $back);
 		}
@@ -314,7 +336,7 @@ function bk_run($kind)
 		if (!$ok) { bk_fail('Could not save the booking', 'The booking record could not be saved ('.$db->error.'). The files may already have moved - please tell support.', $back); }
 		$ok = $db->query("UPDATE inw_inward_dtl SET stage = '".$booked."', wf_id = '".(int)$wf_id."', `status` = '".$db->real_escape_string($dept_res['dept_name'])."', `department_id` = '".$first_code."' WHERE id = ".$id);
 		if (!$ok) { bk_fail('Could not update the article', 'The article could not be moved to '.$booked.' ('.$db->error.'). Please tell support.', $back); }
-		if ($kind === 'REV') {
+		if ($kind === 'REV' || $kind === 'PMC') {
 			$by = isset($_SESSION['user_id']) ? $_SESSION['user_id'] : $uid;
 			$db->query("INSERT INTO inw_instructions_dtl(`inw_id`,`stage`,`instructions`,`created_by`,`created_dt`) VALUES (".$id.", '".$booked."', '".$db->real_escape_string($instructions)."', '".$db->real_escape_string($by)."', NOW())");
 			$_SESSION['rses_inw_id'] = $id; $_SESSION['rses_stage'] = $booked;
@@ -331,6 +353,6 @@ function bk_run($kind)
 		exit;
 	}
 
-	$flow = bk_file_flow($app['work_dir'].$app['volume_folder']."/".$app['pub_id']."/".$app['stage']."/");
+	$flow = bk_file_flow($app['work_dir'].$app['volume_folder']."/".$app['pub_id']."/".$app['stage']."/", $carry);
 	return array('kind' => $kind, 'app_res' => $app, 'customer_info' => $cust, 'journal_info' => $jr, 'revision_count' => $count, 'wfmap' => $wfmap, 'flow' => $flow, 'selected_wf' => '');
 }

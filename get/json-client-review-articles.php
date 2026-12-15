@@ -294,7 +294,7 @@ $aid=$articles['id'];
 			<div class="hidden-sm hidden-xs action-buttons">
 			<a class="btn btn-xs btn-purple" style="text-decoration:none;color:white;cursor:pointer;border: 1px solid white;font-size:0.85em;width: fit-content" href="revarticles/'.$articles['id'].'"><i class="ace-icon fa fa-history bigger-120"></i> Revises</a>
 			<a class="btn btn-xs btn-pink btn-sm" style="text-decoration:none;color:white;cursor:pointer;border: 1px solid white;font-size:0.85em;width: fit-content" href="finalarticles/'.$articles['id'].'"><i class="ace-icon fa fa-share bigger-120"></i> Final</a>
-			<a class="btn btn-xs btn-info btn-sm" style="text-decoration:none;color:white;cursor:pointer;border: 1px solid white;font-size:0.85em;width: fit-content" href="jstagearticles/'.$articles['id'].'"><i class="ace-icon fa fa-globe bigger-120"></i> JSTAGE</a>
+			'.(strcasecmp(trim($articles['cn']), 'IAP') === 0 ? '<a class="btn btn-xs btn-success btn-sm" style="text-decoration:none;color:white;cursor:pointer;border: 1px solid white;font-size:0.85em;width: fit-content" href="pmcarticles/'.$articles['id'].'"><i class="ace-icon fa fa-book bigger-120"></i> PMC</a><a class="btn btn-xs btn-info btn-sm" style="text-decoration:none;color:white;cursor:pointer;border: 1px solid white;font-size:0.85em;width: fit-content" href="jstagearticles/'.$articles['id'].'"><i class="ace-icon fa fa-globe bigger-120"></i> JSTAGE</a>' : '').'
 			<a class="btn btn-xs btn-warning" style="text-decoration:none;color:white;cursor:pointer;border: 1px solid white;font-size:0.85em;width: fit-content" href="edit-article/'.$articles['id'].'"><i class="ace-icon fa fa-undo bigger-120"></i> Undo</a>
 			</div>
 			  </div>',
