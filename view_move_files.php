@@ -51,7 +51,7 @@ lu_delete($db, 'inw_move_files', 'mf_id', 'File movement config', array(), 'mana
     
       <!-- Table section -->
 
-       <?php lu_open('File Movement Config', 'File Movement Config &rsaquo; All', $_COOKIE['set_url'].'/addmovefiles', '+ Add File Movement'); ?>
+       <?php lu_open('File Movement Config', 'File Movement Config &rsaquo; All', $_COOKIE['set_url'].'/addmovefiles', '+ Add File Movement', $_COOKIE['set_url'].'/centralmovefiles', 'All Departments View'); ?>
        <div class="table-responsive custom-container">
        <table id="move-files" class="table table-striped custtable table-primary" style="text-wrap: nowrap; white-space: nowrap">
       

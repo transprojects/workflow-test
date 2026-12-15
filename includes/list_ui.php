@@ -135,12 +135,12 @@ function lu_css()
 /* opens the header box + the white card (the table goes between lu_open and lu_close) */
 /* header box only (pages with a filter form above the table put this at the very top and open the card later with lu_card_open()) */
 function lu_card_open() { echo '<div class="lu-card">'; }
-function lu_open($title, $crumb, $add_url, $add_label)
+function lu_open($title, $crumb, $add_url, $add_label, $extra_url = '', $extra_label = '')
 {
-	lu_hero($title, $crumb, $add_url, $add_label);
+	lu_hero($title, $crumb, $add_url, $add_label, $extra_url, $extra_label);
 	lu_card_open();
 }
-function lu_hero($title, $crumb, $add_url, $add_label)
+function lu_hero($title, $crumb, $add_url, $add_label, $extra_url = '', $extra_label = '')
 {
 	$e = function ($s) { return htmlspecialchars((string)$s, ENT_QUOTES); };
 ?>
@@ -150,6 +150,7 @@ function lu_hero($title, $crumb, $add_url, $add_label)
           <div><h1 class="lu-title"><?php echo $e($title); ?></h1><div class="lu-crumb"><?php echo $crumb; ?></div></div>
           <span class="lu-sp"></span>
           <span class="lu-count">Total <b id="lu-count">&hellip;</b></span>
+<?php if ($extra_label !== '') { ?>          <a class="lu-add" href="<?php echo $e($extra_url); ?>" style="margin-right:10px"><?php echo $e($extra_label); ?></a><?php } ?>
 <?php if ($add_label !== '') { ?>          <a class="lu-add" href="<?php echo $e($add_url); ?>"><?php echo $e($add_label); ?></a>
 <?php } ?>
         </div>
