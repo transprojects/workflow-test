@@ -40,7 +40,11 @@ function sc_bases($a) {
 	/* creating an issue moves the article to <issue volume>/pub_id, but the old group folder stays on the record */
 	if ($grp !== '' && strpos((string)$a['stage'], 'ISS') === 0) { array_unshift($paths, $base . $a['pub_id']); }
 	$out = array();
-	foreach (empty($GLOBALS['sc_downloads']) ? array(false) : array(false, true) as $downloads) {
+	$w = isset($GLOBALS['sc_where']) ? $GLOBALS['sc_where'] : 'p';          // p = production, d = downloads, both
+	$locs = array();
+	if ($w !== 'd') { $locs[] = false; }
+	if ($w !== 'p') { $locs[] = true; }
+	foreach ($locs as $downloads) {
 		foreach ($paths as $p) {
 			if ($downloads) { $p = str_replace('/production/', '/downloads/', $p); }
 			$real = wf_existing_dir($p);
@@ -244,7 +248,7 @@ if (isset($_POST['action'])) {
 		}
 
 		$rows = array();
-		$GLOBALS['sc_downloads'] = true;
+		$GLOBALS['sc_where'] = 'both';
 		$r = $db->query("SELECT i.id, i.pub_id, i.article_title, i.stage, i.status, i.recv_dt, i.due_dt, i.work_dir, i.volume_folder, i.issueorgroup_folder
 			FROM inw_inward_dtl i WHERE " . $where . " ORDER BY i.id DESC");
 		while ($r && ($x = $r->fetch_assoc())) {
@@ -287,9 +291,9 @@ if (isset($_POST['action'])) {
 			if (!isset($_POST['confirm']) || trim($_POST['confirm']) !== 'DELETE') { $out(array('ok' => false, 'error' => 'Type DELETE to confirm.')); }
 			$plan = $prev['approved'];
 			$ids = array_intersect($ids, array_keys($plan));
-			$GLOBALS['sc_downloads'] = $prev['downloads'];
+			$GLOBALS['sc_where'] = isset($prev['where']) ? $prev['where'] : 'p';
 		} else {
-			$GLOBALS['sc_downloads'] = !empty($_POST['downloads']);
+			$GLOBALS['sc_where'] = isset($_POST['where']) && in_array($_POST['where'], array('p', 'd', 'both'), true) ? $_POST['where'] : 'both';
 		}
 
 		$info = array();
@@ -302,7 +306,7 @@ if (isset($_POST['action'])) {
 
 		$mode = $action === 'delete' ? 'DELETE' : 'DRYRUN';
 		$job = array('batch' => $jobId, 'mode' => $action, 'state' => 'running', 'total' => count($info), 'done' => 0, 'articles' => array(),
-			'approved' => array(), 'downloads' => $GLOBALS['sc_downloads'], 'log_error' => '', 'error' => '', 'finished' => 0);
+			'approved' => array(), 'where' => $GLOBALS['sc_where'], 'log_error' => '', 'error' => '', 'finished' => 0);
 		sc_job_save($file, $job);                    // this also uses up the dry run a delete was made from
 		register_shutdown_function(function () use (&$job, $file) {
 			if ($job['state'] === 'running') { $job['state'] = 'error'; $job['error'] = 'The run stopped before it finished. Check Recent activity.'; sc_job_save($file, $job); }
@@ -445,7 +449,10 @@ $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (f
       </table></div>
       <div class="sc-bar">
         <button type="button" class="af-btn primary" id="sc-dry" disabled><i class="fa fa-search"></i> Dry run</button>
-        <label style="margin:0;font-size:13px;"><input type="checkbox" id="sc-dl" checked> Also clean the "downloads" copy of the article</label>
+        <label style="margin:0;font-size:13px;display:flex;align-items:center;gap:8px;">Clean
+          <select id="sc-where" class="form-control" style="height:38px;width:auto;">
+            <option value="both">Production and Downloads</option><option value="p">Production only</option><option value="d">Downloads only</option>
+          </select></label>
         <span class="sc-msg" id="sc-sel"></span>
       </div>
     </div>
@@ -656,12 +663,12 @@ $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (f
   };
   $id('sc-find').oninput = filter;
   $id('sc-all').onchange = function () {
-    var on = this.checked, n = 0, dl = $id('sc-dl').checked;
-    Array.prototype.forEach.call(document.querySelectorAll('#sc-rows input'), function (c) { c.checked = on && !c.closest('tr').hidden && (c.hasAttribute('data-p') || (dl && c.hasAttribute('data-d'))) && n++ < MAX; });
+    var on = this.checked, n = 0, w = $id('sc-where').value;
+    Array.prototype.forEach.call(document.querySelectorAll('#sc-rows input'), function (c) { c.checked = on && !c.closest('tr').hidden && ((w !== 'd' && c.hasAttribute('data-p')) || (w !== 'p' && c.hasAttribute('data-d'))) && n++ < MAX; });
     clearPlan(); refresh();
   };
   $id('sc-rows').onchange = function () { clearPlan(); refresh(); };
-  $id('sc-dl').onchange = function () { clearPlan(); refresh(); };
+  $id('sc-where').onchange = function () { clearPlan(); refresh(); };
   $id('sc-word').oninput = refresh;
 
   function show(d) {
@@ -721,7 +728,7 @@ $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (f
     });
     poll(1000);
   }
-  $id('sc-dry').onclick = function () { start({ action: 'dryrun', ids: ticked(), downloads: $id('sc-dl').checked ? 1 : '' }); };
+  $id('sc-dry').onclick = function () { start({ action: 'dryrun', ids: ticked(), where: $id('sc-where').value }); };
   $id('sc-go').onclick = function () { start({ action: 'delete', ids: planned, batch: batch, confirm: $id('sc-word').value }); };
   watch();
 })();
