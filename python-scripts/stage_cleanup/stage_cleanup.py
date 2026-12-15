@@ -1,6 +1,7 @@
 """Old stage-folder cleanup for REV, PMC, FIN and ISSCOR articles (used by stage_cleanup.php).
 
-Keeps the article's current stage and the stage folder just before it, deletes the older ones:
+Keeps the article's current stage and the stage folder just before it, deletes the older ones.
+If the current stage folder is not on disk, the latest two stage folders that exist are kept instead:
     current FIN1, folders FP REV1 REV2 REV3 REV4 FIN1  ->  delete FP REV1 REV2 REV3, keep REV4 FIN1
     current FIN2, folders FP REV1 FIN1 FIN2            ->  delete FP REV1,           keep FIN1 FIN2
     current REV3, folders FP REV1 REV2 REV3            ->  delete FP REV1,           keep REV2 REV3
@@ -146,7 +147,6 @@ def plan_article(art):
         res["message"] = "Article folder not found on the server."
         return res
 
-    current_found = False
     notes = []
     for base in bases:
         if not safe_article_dir(base, pub_id):
@@ -161,14 +161,17 @@ def plan_article(art):
             res["folders"] = []
             res["message"] = "A later stage folder than %s exists; check the article stage first." % stage
             return res
-        if any(n.upper() == stage for n in found):
-            current_found = True
-
         older = sorted((n for n in found if rank(n) < rank(stage)), key=rank)
-        previous = older[-1] if older else None
+        if any(n.upper() == stage for n in found):
+            keep_names = {n for n in found if n.upper() == stage} | set(older[-1:])     # current stage + the one before it
+        else:
+            # current stage folder not on disk (files may have moved on): keep the latest two that exist
+            keep_names = set(older[-2:])
+            if older:
+                notes.append("%s folder not found, keeping the latest two (%s)." % (stage, ", ".join(n.upper() for n in sorted(keep_names, key=rank))))
         for name in sorted(found, key=rank):
             path = found[name].replace("\\", "/")
-            keep = name.upper() == stage or name == previous
+            keep = name in keep_names
             linked = is_link(found[name])
             files, size = (0, 0) if linked else measure(found[name])
             res["folders"].append({
@@ -177,14 +180,10 @@ def plan_article(art):
                 "note": "linked folder, left alone" if linked else "",
             })
 
-    if not current_found:
-        # without the current stage on disk the older folders may be the only copy
-        for f in res["folders"]:
-            f["action"] = "keep"
-        notes.append("%s folder not found, so nothing will be deleted." % stage)
+    if not res["folders"]:
+        notes.append("No stage folders found, so nothing will be deleted.")
         res["message"] = " ".join(notes)
-        return res
-
+        return res                                      # stays "skipped"
     res["status"] = "ready" if any(f["action"] == "delete" for f in res["folders"]) else "nothing"
     if res["status"] == "nothing":
         notes.append("Nothing older to delete.")
