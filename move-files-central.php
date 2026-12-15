@@ -221,6 +221,7 @@ $dname = function ($c) use ($dept) { return isset($dept[$c]) ? $dept[$c] : $c; }
       .mfc .quiet{padding:10px 16px;font-size:13px;color:#6b7785}.mfc .quiet button{border:1px dashed #c5cfdb;background:#fff;border-radius:8px;padding:3px 10px;margin:3px 4px;font-size:12px;font-weight:600;color:#55657a}
       .mfc .pane .card-x.idle:not(.shown){display:none}
       .mfc .savebar{position:fixed;left:0;right:0;bottom:0;z-index:50;display:flex;justify-content:center;align-items:center;gap:16px;padding:12px;background:rgba(255,255,255,.97);border-top:1px solid #e3e8ef;box-shadow:0 -4px 16px rgba(20,48,74,.08)}
+      .mfc .savebar[hidden]{display:none}
       .mfc .savebar b{font-size:13px;color:#55657a}.mfc .savebar .btn{min-width:150px}
       .mfc details summary{display:flex;gap:10px;align-items:flex-start;list-style:none;cursor:pointer;padding:12px 16px;font-weight:700;color:#14304a}
       .mfc summary::-webkit-details-marker{display:none}.mfc summary small{display:block;font-weight:400;font-size:12px;color:#6b7785}
@@ -342,7 +343,7 @@ $dname = function ($c) use ($dept) { return isset($dept[$c]) ? $dept[$c] : $c; }
           </details>
         </form>
 
-        <form method="post" id="mfc-save" class="savebar">
+        <form method="post" id="mfc-save" class="savebar" hidden>
           <input type="hidden" name="action" value="save"><input type="hidden" name="payload">
           <b id="mfc-count">No unsaved changes</b>
           <button type="button" id="mfc-undo" class="btn btn-outline-secondary" disabled>Discard</button>
@@ -381,8 +382,10 @@ $dname = function ($c) use ($dept) { return isset($dept[$c]) ? $dept[$c] : $c; }
     $('.mfc .mv').removeClass('changed'); $c.addClass('changed');
     $('#mfc-count').text(n ? n + ' unsaved change' + (n === 1 ? '' : 's') : 'No unsaved changes');
     $('#mfc-go, #mfc-undo').prop('disabled', !n);
+    $('#mfc-save').prop('hidden', !n);   /* the bar only appears while there is something to save */
   }
   $(document).on('input change', '.mfc [data-k]', refresh);
+  refresh();   /* the browser may restore typed values when coming back to the page */
   $('#mfc-undo').on('click', function () {
     $('.mfc .mv [data-k]').each(function () { if (this.type === 'checkbox') { this.checked = this.defaultChecked; } else { this.value = this.defaultValue; } });
     refresh();
