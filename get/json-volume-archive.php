@@ -37,24 +37,18 @@ $v_folder = $v_folder1[1];
 $v_cust_id=$_POST['v_cust_id'];
 $v_j_id=$_POST['v_j_id'];
 
-		if($_COOKIE['user_level'] != 1) 
-		{		  
-			if($_COOKIE['department_id'] == 16)
-			{
-				$query = "SELECT c.cust_name,journal_title,pub_id,issueorgroup_folder,recv_dt,due_dt,wd.created_dt,fig,tab,status,approved_by,wd.id,j.j_code,j.j_id,manuscript_count,stage,folder,volume_folder,notes FROM `inw_inward_dtl` as wd, adm_customer_master as c, adm_journals as j WHERE wd.approved_by > 0 and wd.cust_id = c.id and wd.j_id = j.j_id and wd.status IN ('Delivery','Client Review') and wd.volume_folder ='".$v_folder."' and wd.cust_id='".$v_cust_id."' and wd.j_id= '".$v_j_id."'";
-			}
-			else
-			{
-				$query = "SELECT c.cust_name,journal_title,pub_id,issueorgroup_folder,recv_dt,due_dt,wd.created_dt,fig,tab,status,approved_by,wd.id,j.j_code,j.j_id,manuscript_count,stage,folder,volume_folder,notes FROM `inw_inward_dtl` as wd, adm_customer_master as c, adm_journals as j WHERE wd.cust_id = c.id and wd.j_id = j.j_id and wd.status IN ('Delivery','Client Review') AND department_id = '".$_COOKIE['department_id']."' and wd.volume_folder ='".$v_folder."' and wd.cust_id='".$v_cust_id."' and wd.j_id= '".$v_j_id."'";
-			}
-		}
-		else
+		// Same access rule as volume_archive.php. These users see every article in the
+		// volume, because "Archive All" moves the whole volume regardless of department.
+		$can_archive = ($_COOKIE['user_level'] == 1 || $_COOKIE['user_level'] == 17 || $_COOKIE['department_id'] == 16);
+
+		$query = "SELECT c.cust_name,journal_title,pub_id,issueorgroup_folder,recv_dt,due_dt,wd.created_dt,fig,tab,status,approved_by,wd.id,j.j_code,j.j_id,manuscript_count,stage,folder,volume_folder,notes FROM `inw_inward_dtl` as wd, adm_customer_master as c, adm_journals as j WHERE wd.cust_id = c.id and wd.j_id = j.j_id and wd.status IN ('Delivery','Client Review') and wd.volume_folder ='".$v_folder."' and wd.cust_id='".$v_cust_id."' and wd.j_id= '".$v_j_id."'";
+		if(!$can_archive)
 		{
-			$query = "SELECT c.cust_name,journal_title,pub_id,issueorgroup_folder,recv_dt,due_dt,wd.created_dt,fig,tab,status,approved_by,wd.id,j.j_code,j.j_id,manuscript_count,stage,folder,volume_folder,notes FROM `inw_inward_dtl` as wd, adm_customer_master as c, adm_journals as j WHERE wd.cust_id = c.id and wd.j_id = j.j_id and wd.status IN ('Delivery','Client Review') and wd.volume_folder ='".$v_folder."' and wd.cust_id='".$v_cust_id."' and wd.j_id= '".$v_j_id."'";
+			$query .= " AND department_id = '".$_COOKIE['department_id']."'";
 		}
-		
+
 $order_by = "ORDER BY `id` DESC";	
-$query = $query.$var.$order_by;
+$query = $query.$var." ".$order_by;
 $customers = $db->query($query) or ($db->error);
 
 $num_query = $customers->num_rows;
@@ -65,7 +59,8 @@ while($row = $customers->fetch_assoc()){
 
 
  
-if($_COOKIE['department_id'] == 16 || $_COOKIE['user_level'] == 1)
+$client_review='';
+if($can_archive)
 {
 	$pub_id=$row['pub_id'];
 	$j_id=$row['j_id'];
