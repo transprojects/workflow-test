@@ -307,6 +307,14 @@ if(isset($_POST['action']) && $_POST['action']=='update')
 		$test_article=0;
 	}
 
+	/* Input Type is fixed at first booking: an edit keeps the stored value. It can only be filled in when the article has none. */
+	$it_q = $db->query("SELECT inw_type FROM inw_inward_dtl WHERE id = ".(int)$post['id']);
+	$it_row = $it_q ? $it_q->fetch_assoc() : null;
+	$it_stored = $it_row ? (string)$it_row['inw_type'] : '';
+	$it_locked = !in_array(trim($it_stored), array('', '-', 'NULL'), true);
+	if ($it_locked) { $post['inw_type'] = $it_stored; }
+	$it_set = $it_locked ? '' : "inw_type = '".$post['inw_type']."',";
+
 	    $insert_query = "UPDATE inw_inward_dtl SET 
 	`cust_id` = '".$post['cust_id']."',`at_id` = '".$post['at_id']."',
 	j_id = '".$post['j_id']."',
@@ -339,7 +347,7 @@ if(isset($_POST['action']) && $_POST['action']=='update')
 	anxillary_fig = '".$post['anxillary_fig']."',
 	page_count = '".$post['page_count']."',
   complexity = '".$post['complexity']."',
-  inw_type = '".$post['inw_type']."',
+  ".$it_set."
   corresponding_other_author= '".$post['corresponding_other_author']."',
   target_due_dt='".date('Y-m-d',strtotime($post['target_due_dt']))."',
   corresponding_mail = '".$post['corresponding_mail']."' ".$update_dept_status." ".$issueorgroup_folder." ".$update_due_rev_date." WHERE id = ".$post['id']."  ;";
@@ -1090,7 +1098,13 @@ $ea_h = function ($v) { return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8')
                   </select>
                 </div>
                 <div class="col-12 col-sm-6 col-lg-4">
-              <label class="mb-2">Input Type - <?php echo $update_articles[0]['inw_type'];?> <span style="color: red">*</span></label>
+              <?php $it_now = (string)$update_articles[0]['inw_type']; $it_locked = !in_array(trim($it_now), array('', '-', 'NULL'), true); $it_show = strcasecmp(trim($it_now), 'docx') == 0 ? 'Word' : $it_now; /* docx is Word to users; the stored value stays */ ?>
+              <label class="mb-2">Input Type - <?php echo htmlspecialchars($it_show); ?> <span style="color: red">*</span></label>
+              <?php if ($it_locked) { /* fixed at first booking: shown only, not submitted */ ?>
+              <select class="form-select" aria-label="Input Type" id="inw_type_locked" disabled title="Input Type is fixed when the article is first booked">
+                  <option selected><?php echo htmlspecialchars($it_show); ?></option>
+              </select>
+              <?php } else { ?>
               <select class="form-select" aria-label="search-input" id="multiple-select-field" name="inw_type" id="inw_type" required>
               <?php
 											$sql_inwardtype = $auth->getAllinwardtype();
@@ -1113,6 +1127,7 @@ $ea_h = function ($v) { return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8')
 											}
 											?>
                   </select>
+              <?php } ?>
                 </div>
                 <div class="col-12 col-sm-6 col-lg-4">
               <label class="mb-2">Complexity <span style="color: red">*</span></label>
@@ -1465,6 +1480,7 @@ $ea_stage_wf = array('FP' => (string)$j_wp_fp, 'REV' => (string)$j_rev_wf, 'FIN'
       }
       var name = STAGE_WF[st], id = null;
       if (name) { $.each(WF, function (k, w) { if (w.name === name) { id = k; return false; } }); }
+      if (name && $.trim($('#inw_type_locked').val()).toLowerCase() === 'latex' && texOf(name)) { id = texOf(name); name = WF[id].name; }   /* locked Latex article: the stage's TEX workflow */
       var $h = hint($wfSel, 'ea-wf-hint');
       if (id) { setWorkflow(id); $h.removeClass('warn').html('<i class="fa fa-magic"></i> Workflow set to <b></b> for the <b></b> stage.').find('b').eq(0).text(name).end().eq(1).text($stage.find('option:selected').text()); }
       else { $h.addClass('warn').html('<i class="fa fa-info-circle"></i> This journal has no workflow set for this stage &mdash; please choose the workflow yourself.'); flash($wfSel); }

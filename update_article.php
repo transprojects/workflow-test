@@ -98,6 +98,11 @@ if (!(is_dir($target_dir)))
 
 		
 
+			/* Input Type is fixed at first booking: keep the stored value */
+			$it_q = $db->query("SELECT inw_type FROM inw_inward_dtl WHERE id = ".(int)$_POST['aid']);
+			$it_row = $it_q ? $it_q->fetch_assoc() : null;
+			if ($it_row && !in_array(trim((string)$it_row['inw_type']), array('', '-', 'NULL'), true)) { $_POST['inw_type'] = $db->real_escape_string($it_row['inw_type']); }
+
 			$inser_article = $auth->UpdateArticlesdata($_POST['aid'],$_POST['cust_id'],$_POST['j_id'],$_POST['group_folder_name'],$_POST['pub_id'],$_POST['article_title'],$recv_dt,$due_dt,$test_article,$highpriority,$_POST['manuscript_count'],$_POST['fig'],$_POST['tab'],$_POST['stage'],$_POST['wf_id'],$_POST['inw_type'],$_POST['complexity'],$_POST['corresponding_author'],$_POST['corresponding_mail'],$_POST['location_id'],$_POST['doi'],$pub_dt,$accpt_dt,$_POST['instructions'],$_POST['notes'],$status);
 
 
