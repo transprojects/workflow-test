@@ -89,6 +89,16 @@ if(isset($_POST['action']) && $_POST['action']=='update')
 
 	/* the Department dropdown now shows the saved department: picking the same one is "no change" (no re-assign, no transaction) */
 	if ($_POST['dept_id'] > 0 && $_POST['dept_id'] == $_POST['old_department_id']) { $_POST['dept_id'] = ''; $post['dept_id'] = ''; }
+	/* Input Type is mandatory: an article that has none yet must get one before anything is saved */
+	if (trim((string)($_POST['inw_type'] ?? '')) === '') {
+		$it_chk = $db->query("SELECT inw_type FROM inw_inward_dtl WHERE id = ".(int)$_POST['id']);
+		$it_chk = $it_chk ? $it_chk->fetch_assoc() : null;
+		if (in_array(trim((string)($it_chk['inw_type'] ?? '')), array('', '-', 'NULL'), true)) {
+			echo '<script>alert("Please select Input Type. Nothing was saved.");history.back();</script>';
+			die();
+		}
+	}
+
 	//// Same Stage and change the Department ///////
 	if($_POST['dept_id'] > 0)
 	{
@@ -1106,6 +1116,7 @@ $ea_h = function ($v) { return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8')
               </select>
               <?php } else { ?>
               <select class="form-select" aria-label="search-input" id="multiple-select-field" name="inw_type" id="inw_type" required>
+                  <option value="">-Select Input Type-</option>
               <?php
 											$sql_inwardtype = $auth->getAllinwardtype();
 											foreach($sql_inwardtype as $res_inwardtype)

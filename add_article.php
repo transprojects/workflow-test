@@ -242,6 +242,7 @@
                 <div class="col-12 col-sm-6 col-lg-4">
               <label class="mb-2">Input Type <span style="color: red">*</span></label>
               <select class="form-select" aria-label="search-input" id="multiple-select-field" name="inw_type" id="inw_type" required>
+                  <option value="">-Select Input Type-</option>
               <?php
 											$sql_inwardtype = $auth->getAllinwardtype();
 											foreach($sql_inwardtype as $res_inwardtype)

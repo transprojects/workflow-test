@@ -6,6 +6,13 @@ if (!isset($_POST['pub_id'])) {
     exit;
 }
 
+/* Input Type is mandatory at booking */
+if (trim((string)($_POST['inw_type'] ?? '')) === '') {
+    http_response_code(422);
+    echo 'Please select Input Type. Nothing was saved.';
+    exit;
+}
+
 /* ===============================
    CLEAR OLD COOKIES
 =============================== */
