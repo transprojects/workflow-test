@@ -618,7 +618,7 @@ else
                 </ul>
               </div>
 			  </div>',
-			2 => $articles['inw_type'],
+			2 => (strcasecmp(trim((string)$articles['inw_type']), 'docx') == 0 ? 'Word' : $articles['inw_type']),   /* docx is Word to users */
 			3 => $articles['pub_id'].(trim($gf.$ppms.$jsm) !== '' ? '<div style="font-family:Consolas,monospace;font-size:11px;line-height:1.3;margin-top:2px;">'.trim($gf.$ppms.$jsm).'</div>' : ''),
 			4 => $stage,
 			5 => $recv_dt,

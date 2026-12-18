@@ -450,7 +450,7 @@ function jc_render_main()
 		'Client' => $customer_info['cust_name'],
 		'Journal / Book' => $journal_info['j_name'],
 		'Article / Chapter' => $app_res['pub_id'],
-		'Input type' => $app_res['inw_type'],
+		'Input type' => (strcasecmp(trim((string)$app_res['inw_type']), 'docx') == 0 ? 'Word' : $app_res['inw_type']),
 		'No. of pages' => $app_res['page_count'],
 		'Created on' => date("d-m-Y h:i:s A", strtotime($app_res['created_dt'])),
 		'Created by' => jc_user_label($app_res['created_by']),
@@ -480,7 +480,7 @@ function jc_render_rev($rev)
 		'Client' => $customer_info['cust_name'],
 		'Journal / Book' => $journal_info['j_name'],
 		'Article / Chapter' => $app_res['pub_id'],
-		'Input type' => $app_res['inw_type'],
+		'Input type' => (strcasecmp(trim((string)$app_res['inw_type']), 'docx') == 0 ? 'Word' : $app_res['inw_type']),
 		'No. of pages' => $app_res['manuscript_count'],
 		'Created on' => date("d-m-Y h:i:s A", strtotime($rev['created_on'])),
 		'Created by' => jc_user_label($rev['created_by']),
@@ -508,7 +508,7 @@ function jc_render_corr($c)
 		'Client' => $customer_info['cust_name'],
 		'Journal / Book' => $journal_info['j_name'],
 		'Article / Chapter' => $app_res['pub_id'],
-		'Input type' => $app_res['inw_type'],
+		'Input type' => (strcasecmp(trim((string)$app_res['inw_type']), 'docx') == 0 ? 'Word' : $app_res['inw_type']),
 		'No. of pages' => $c['correction_pages'],
 	);
 	$right = array(
@@ -552,7 +552,7 @@ function jc_render_draft($d)
 		'Client' => $customer_info['cust_name'],
 		'Journal / Book' => $journal_info['j_name'],
 		'Article / Chapter' => $app_res['pub_id'],
-		'Input type' => $app_res['inw_type'],
+		'Input type' => (strcasecmp(trim((string)$app_res['inw_type']), 'docx') == 0 ? 'Word' : $app_res['inw_type']),
 		'Correction pages' => $d['correction_pages'],
 		'Booked by' => jc_user_label($d['created_by']),
 	);
@@ -880,7 +880,7 @@ $ajax_url = strtok($_SERVER['REQUEST_URI'], '?');
           </div>
         </div>
         <div class="jc-facts">
-          <div class="jc-fact"><small>Input type</small><b><?php echo $app_res['inw_type'] !== '' ? $app_res['inw_type'] : '&ndash;'; ?></b></div>
+          <div class="jc-fact"><small>Input type</small><b><?php echo $app_res['inw_type'] !== '' ? (strcasecmp(trim((string)$app_res['inw_type']), 'docx') == 0 ? 'Word' : $app_res['inw_type']) : '&ndash;'; ?></b></div>
           <div class="jc-fact"><small>Current stage</small><b><?php echo $app_res['stage'] !== '' ? $app_res['stage'] : '&ndash;'; ?></b></div>
           <?php if (!empty($DRAFTS)) { $last_draft = end($DRAFTS); reset($DRAFTS); ?><div class="jc-fact"><small>Current round</small><b><?php echo htmlspecialchars($last_draft['sub_stage']); ?></b></div><?php } ?>
           <div class="jc-fact"><small>Current status</small><b><?php echo $app_res['status'] !== '' ? $app_res['status'] : '&ndash;'; ?></b></div>

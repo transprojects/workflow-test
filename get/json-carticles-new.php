@@ -496,7 +496,7 @@ else
                 </ul>
               </div>
 			  </div>',
-			2 => $articles['inw_type'],
+			2 => (strcasecmp(trim((string)$articles['inw_type']), 'docx') == 0 ? 'Word' : $articles['inw_type']),   /* docx is Word to users */
 			3 => $articles['pub_id'].$ppms. $gf,
 			4 => $stage,
 			5 => $recv_dt,

@@ -148,7 +148,7 @@ if(isset($_REQUEST['id']))
                                       </tr>
                                       <tr>
                                         <td>Input Type</td>
-                                        <td><?php echo $app_res['inw_type']; ?></td>
+                                        <td><?php echo (strcasecmp(trim((string)$app_res['inw_type']), 'docx') == 0 ? 'Word' : $app_res['inw_type']); ?></td>
                                       </tr>
                                       <tr>
                                         <td>No Of Pages</td>
@@ -341,7 +341,7 @@ if(isset($_REQUEST['id']))
                                       </tr>
                                       <tr>
                                         <td>Input Type</td>
-                                        <td><?php echo $app_res['inw_type']; ?></td>
+                                        <td><?php echo (strcasecmp(trim((string)$app_res['inw_type']), 'docx') == 0 ? 'Word' : $app_res['inw_type']); ?></td>
                                       </tr>
                                       <tr>
                                         <td>No Of Pages</td>
@@ -537,7 +537,7 @@ if(isset($_REQUEST['id']))
                                       </tr>
                                       <tr>
                                         <td>Input Type</td>
-                                        <td><?php echo $app_res['inw_type']; ?></td>
+                                        <td><?php echo (strcasecmp(trim((string)$app_res['inw_type']), 'docx') == 0 ? 'Word' : $app_res['inw_type']); ?></td>
                                       </tr>
                                       <tr>
                                         <td>No Of Pages</td>
