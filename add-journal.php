@@ -11,6 +11,7 @@ if ($clone_src) {
     $clone_vals = array_diff_key($clone_src, array_flip(array('j_id', 'created_by', 'created_on')));
     $clone_vals['parent_cust_id'] = $clone_src['j_parent_cust_id'];
     $clone_vals['j_platform'] = array_search($clone_src['j_platform'], $platform_journal_array);
+    $clone_vals['j_division'] = division_id($clone_src['j_division']);
 }
 ?>
 <?php
@@ -69,7 +70,7 @@ if (isset($_POST['action']) && $_POST['action'] == 'insert')
             '".$post['j_name']."',
             '".$post['j_code']."',
             '".$j_platform_value."',
-            '".$post['j_division']."',
+            '".division_id($post['j_division'] ?? '')."',
             '".$post['jt_id']."',
             '".$post['ftp_receive']."',
             '".$post['ftp_receive_host']."',
@@ -280,10 +281,10 @@ if (isset($_POST['action']) && $_POST['action'] == 'insert')
                   <option value="">Select</option>
 
                   <?php foreach($division_array as $id=>$val){?>
-                                <option  value="<?php echo $val; ?>"><?php echo $val; ?></option>
+                                <option  value="<?php echo $id; ?>"><?php echo $val; ?></option>
                                 <?php } ?>
                 </select>
-                </div> 
+                </div>
                 <div class="col-12 col-sm-6 col-lg-4">
                   <label class="mb-2">Choose Journal Type<span style="color: red">*</span></label>
                   <select class="form-select journal_drop" data-placeholder="Select Journal" name="jt_id" id="jt_id" required>

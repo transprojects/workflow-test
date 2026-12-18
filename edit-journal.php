@@ -48,7 +48,7 @@ if (isset($_POST['action']) && $_POST['action'] == 'update')
             j_name = '".$post['j_name']."',
             j_code = '".$post['j_code']."',
             j_platform = '".$j_platform_value."',
-            j_division = '".$post['j_division']."',
+            j_division = '".division_id($post['j_division'] ?? '')."',
             jt_id = '".$post['jt_id']."',
             ftp_receive = '".$post['ftp_receive']."',
             ftp_receive_host = '".$post['ftp_receive_host']."',
@@ -102,6 +102,7 @@ if (isset($_POST['action']) && $_POST['action'] == 'update')
         try {
             $new_j = $post;
             $new_j['j_platform'] = $j_platform_value;
+            $new_j['j_division'] = division_id($post['j_division'] ?? '');
             // Password fields: log that they changed, never the values
             $secret_fields = ['ftp_receive_password', 'ftp_send_password', 'j_from_email_pwd'];
             $skip_fields   = ['action', 'id'];
@@ -316,7 +317,7 @@ if ($fu_errors && isset($app_res)) { $app_res = fu_keep_posted($app_res, $_POST)
                   <option value="">Select</option>
 
                   <?php foreach($division_array as $id=>$val){?>
-                                <option <?php if($app_res['j_division']==$id){?> selected <?php }?> value="<?php echo $id; ?>"><?php echo $val; ?></option>
+                                <option <?php if(division_id($app_res['j_division'])==$id){?> selected <?php }?> value="<?php echo $id; ?>"><?php echo $val; ?></option>
                                 <?php } ?>
                 </select>
                 </div> 

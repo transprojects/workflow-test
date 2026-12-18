@@ -53,6 +53,19 @@ $project_status_others_array =array(12=>'Correction Done',4=>'Break',5=>'Need Cl
 
 $platform_journal_array =array(1=>'3B2',2=>'LATEX',3=>'INDESIGN',4=>'WORD');
 $division_array =array(1=>'Regular Division',2=>'Computer Division');
+// adm_journals.j_division holds the id (1/2). Older rows saved by Add Journal hold the label.
+if (!function_exists('division_id')) {
+    function division_id($value)
+    {
+        $labels = array(1=>'Regular Division',2=>'Computer Division');
+        $value = trim((string)$value);
+        if (isset($labels[$value])) {
+            return $value;
+        }
+        $id = array_search($value, $labels);
+        return $id === false ? '' : (string)$id;
+    }
+}
 $j_complexity_array =array(1=>'Regular',2=>'Complex');
 
 //$proofing_system_server=array('GODADDY'=>"GODADDY SERVER",'AWS1'=>"AWS PROOFING SYSTEM-LIVE",'AWS2'=>"AWS PROOFING SYSTEM-XPRO ");
