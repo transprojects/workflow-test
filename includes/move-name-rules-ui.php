@@ -80,6 +80,14 @@ if (!empty($mfn_existing) && is_array($mfn_existing)) {
     return ok ? { test: function (s) { for (var i = 0; i < res.length; i++) { if (res[i].test(s)) { return true; } } return false; } } : null;
   }
 
+  /* the Optional box of the same row, and every extension of the row (required first, then optional ones) */
+  function optOf($files) { return $files.closest('.d-md-flex').find('input[name^="optional["]').first(); }
+  function allExts($files) {
+    var req = exts($files.val()), seen = {}, out = [];
+    $.each(req, function (i, e) { seen[e] = 1; out.push(e); });
+    $.each(exts(optOf($files).val()), function (i, e) { if (!seen[e]) { seen[e] = 1; out.push(e); } });
+    return out;
+  }
   /* hidden inputs are the source of truth for a Files cell */
   function hiddenFor($files) { return $files.parent().find('input.mf-rule-h'); }
   function rulesOf($files) { var o = {}; hiddenFor($files).each(function () { o[$(this).data('ext')] = this.value; }); return o; }
@@ -87,33 +95,40 @@ if (!empty($mfn_existing) && is_array($mfn_existing)) {
     var k = stageOf($files.attr('name')); if (!k) { return; }
     var $col = $files.parent();
     $col.find('input.mf-rule-h').remove();
-    $.each(exts($files.val()), function (i, e) {
+    $.each(allExts($files), function (i, e) {
       $('<input type="hidden" class="mf-rule-h">').attr('name', 'rules[' + k.stage + '][' + k.dept + '][' + e + ']').data('ext', e).val(rules[e] || '').prop('disabled', $files.prop('disabled')).appendTo($col);
     });
     chips($files);
+  }
+  function chipBtn(e, r, optional) {
+    var has = $.trim(r[e] || '') !== '';
+    var $b = $('<button type="button" class="mf-chip"><b></b><span></span></button>').toggleClass('mf-chip-none', !has).attr('title', has ? 'File name rule for .' + e : 'No file name rule: every .' + e + ' file moves');
+    $b.find('b').text('.' + e); $b.find('span').text(has ? r[e] : 'any file');
+    return $b;
   }
   function chips($files) {
     var $col = $files.parent(), $c = $col.children('.mf-chips'), list = exts($files.val()), r = rulesOf($files);
     if (!$c.length) { $c = $('<div class="mf-chips"></div>').insertAfter($files); }
     $c.empty();
-    if (!list.length) { return; }
-    $.each(list, function (i, e) {
-      var has = $.trim(r[e] || '') !== '';
-      var $b = $('<button type="button" class="mf-chip"><b></b><span></span></button>').toggleClass('mf-chip-none', !has).attr('title', has ? 'File name rule for .' + e : 'No file name rule: every .' + e + ' file moves');
-      $b.find('b').text('.' + e); $b.find('span').text(has ? r[e] : 'any file');
-      $c.append($b);
-    });
-    $c.append('<button type="button" class="mf-edit">Naming rules</button>');
+    $.each(list, function (i, e) { $c.append(chipBtn(e, r)); });
+    if (list.length) { $c.append('<button type="button" class="mf-edit">Naming rules</button>'); }
+    /* optional extensions get the same chips under the Optional box */
+    var $opt = optOf($files); if (!$opt.length) { return; }
+    var $oc = $opt.parent().children('.mf-chips'), olist = $.grep(exts($opt.val()), function (e) { return $.inArray(e, list) === -1; });
+    if (!$oc.length) { $oc = $('<div class="mf-chips"></div>').insertAfter($opt); }
+    $oc.empty();
+    $.each(olist, function (i, e) { $oc.append(chipBtn(e, r, true)); });
+    if (olist.length) { $oc.append('<button type="button" class="mf-edit">Naming rules</button>'); }
   }
   function sync($files) {
     var cur = rulesOf($files), keep = {};
-    $.each(exts($files.val()), function (i, e) { if (cur[e]) { keep[e] = cur[e]; } });
+    $.each(allExts($files), function (i, e) { if (cur[e]) { keep[e] = cur[e]; } });
     setRules($files, keep);
   }
 
   /* the dialog */
   function openDialog($files) {
-    var k = stageOf($files.attr('name')), list = exts($files.val()); if (!k || !list.length) { return; }
+    var k = stageOf($files.attr('name')), list = allExts($files), optList = exts(optOf($files).val()); if (!k || !list.length) { return; }
     var $lab = $files.closest('.d-md-flex').children('label').first().clone(); $lab.find('.mf-self-tag').remove();
     var rules = rulesOf($files);
     var $ov = $('<div class="mfr-ov"><div class="mfr-box"><div class="mfr-h">File naming rules<small></small></div><div class="mfr-b"></div><div class="mfr-f"><button type="button" class="mfr-cancel">Cancel</button><button type="button" class="mfr-apply">Apply</button></div></div></div>');
@@ -122,6 +137,8 @@ if (!empty($mfn_existing) && is_array($mfn_existing)) {
     $b.append('<div class="mfr-try"><label>Sample pub id<input type="text" class="mfr-pid" value="ABC-123_x" autocomplete="off"></label><label>Try a file name<input type="text" class="mfr-file" placeholder="e.g. ABC-123_x_final.docx" autocomplete="off"></label></div>');
     $.each(list, function (i, e) {
       var $r = $('<div class="mfr-row"><span class="mfr-ext"></span><input type="text" maxlength="200" class="mfr-pat" placeholder="empty = every file of this type moves" autocomplete="off"><span class="mfr-res"></span></div>');
+      $r.find('.mfr-ext').text('.' + e).attr('title', $.inArray(e, optList) !== -1 && $.inArray(e, exts($files.val())) === -1 ? 'Optional file type' : '');
+      if ($.inArray(e, optList) !== -1 && $.inArray(e, exts($files.val())) === -1) { $r.find('.mfr-pat').attr('placeholder', 'optional file - empty = every file of this type moves'); }
       $r.find('.mfr-ext').text('.' + e); $r.find('.mfr-pat').data('ext', e).val(rules[e] || ''); $b.append($r);
     });
     $b.append('<div class="mfr-multi"><b>Need more than one file name for the same type?</b> Write them in the same box, separated by a comma. A file moves if its name matches <u>any one</u> of them.<br>e.g. <code>{pubid}_2, {pubid}_note</code> moves <code>ABC-1_2.txt</code> and <code>ABC-1_note.txt</code>, and nothing else of that type.<br>Use a comma only here. Use <code>|</code> only in the Files box, to separate file types (<code>pdf|txt</code>).</div>');
@@ -159,12 +176,13 @@ if (!empty($mfn_existing) && is_array($mfn_existing)) {
       setRules($f, saved);
     });
     $(document).on('input change', 'input[name^="files["]', function () { sync($(this)); });
-    $(document).on('click', '.mf-chip, .mf-edit', function () { openDialog($(this).closest('.mf-chips').parent().children('input[name^="files["]')); });
+    $(document).on('input change', 'input[name^="optional["]', function () { var $f = $(this).closest('.d-md-flex').find('input[name^="files["]').first(); if ($f.length) { sync($f); } });
+    $(document).on('click', '.mf-chip, .mf-edit', function () { openDialog($(this).closest('.d-md-flex').find('input[name^="files["]').first()); });
     /* the stage-depts script disables the row of the source department: keep the hidden rule inputs in step */
     setInterval(function () { $('input[name^="files["]').each(function () { $(this).parent().find('input.mf-rule-h').prop('disabled', $(this).prop('disabled')); }); }, 800);
     var $anchor = $('#accordion').first();
     if ($anchor.length && !$('.mf-rules-key').length) {
-      $anchor.before('<div class="mf-rules-key"><b>File naming rules:</b> after typing the extensions (e.g. <code>xml|docx</code>) click <b>Naming rules</b> under the box. An extension with a rule moves only files whose name matches it; without a rule every file of that type moves.</div>');
+      $anchor.before('<div class="mf-rules-key"><b>File naming rules:</b> after typing the extensions (e.g. <code>xml|docx</code>) click <b>Naming rules</b> under the Files or the Optional box (optional file types can have rules too). An extension with a rule moves only files whose name matches it; without a rule every file of that type moves.</div>');
     }
   });
 })();

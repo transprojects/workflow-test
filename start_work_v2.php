@@ -231,7 +231,7 @@ function sw_required_files($db, $cust_id, $j_id, $dept_id, $stage, $pub_id, $wor
 		foreach (explode('|', $row['move_files']) as $e) { $e = strtolower(trim($e, " .\t")); if ($e !== '') { $exts[] = $e; } }
 		if ($builds_pkg) { $exts = array_values(array_diff($exts, array('zip'))); }
 		$opt = array();   /* optional extensions of this destination (never required): which ones are in the folder now */
-		foreach (mfn_ext_list($row['optional_files']) as $e) { if (!in_array($e, $exts, true)) { $sc1 = sw_scan($src, array($e), array(), $pub_id); $opt[$e] = $sc1['found']; } }
+		$opt_rules = mfn_parse_rules($row['move_name_rules']); foreach (mfn_ext_list($row['optional_files']) as $e) { if (!in_array($e, $exts, true)) { $sc1 = sw_scan($src, array($e), $opt_rules, $pub_id); $opt[$e] = $sc1['found']; } }
 		if (!$exts) {
 			if ($opt) { $out['checked'][] = array('dest' => $row['dept_name'], 'exts' => array(), 'optional' => $opt, 'rules' => array(), 'found' => true, 'dir' => $src, 'asked' => $src, 'mapped' => false, 'exists' => is_dir($src), 'seen' => array(), 'err' => ''); }
 			continue;

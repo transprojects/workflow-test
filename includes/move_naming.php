@@ -100,9 +100,10 @@ function mfn_file_allowed($filename, $rules, $pub_id)
 }
 
 /* Posted rules for one Files cell -> JSON for the database (only extensions that are in the cell and have a pattern), or null */
-function mfn_rules_from_post($move_files, $posted)
+function mfn_rules_from_post($move_files, $posted, $optional_files = '')
 {
-    $keep = array_flip(mfn_ext_list($move_files));
+    /* a rule may belong to a required ("Files") or an optional extension; both are named per extension in the same JSON */
+    $keep = array_flip(array_merge(mfn_ext_list($move_files), mfn_ext_list($optional_files)));
     $out = array();
     if (is_array($posted)) {
         foreach ($posted as $ext => $pat) {

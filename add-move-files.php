@@ -65,7 +65,7 @@ exit; */
 			// echo $files_val;
 
              $files_val = mf_clean_list($files_val);
-          $rules_json = mfn_rules_from_post($files_val, isset($_POST['rules'][$stagekey][$deptid_key]) ? $_POST['rules'][$stagekey][$deptid_key] : array());
+          $rules_json = mfn_rules_from_post($files_val, isset($_POST['rules'][$stagekey][$deptid_key]) ? $_POST['rules'][$stagekey][$deptid_key] : array(), mf_clean_optional($files_val, isset($_POST['optional'][$stagekey][$deptid_key]) ? $_POST['optional'][$stagekey][$deptid_key] : ''));
              $rules_sql  = $rules_json === null ? 'NULL' : "'" . $db->real_escape_string($rules_json) . "'";
              $insert_query_mov_files = "INSERT INTO `inw_move_files_dept_wise` (`mf_id`, `stage`, `dept_id`,move_files,optional_files,move_name_rules,move_folders,cut_move,cut_optional,created_by) VALUES ('" . $mf_id . "', '" . $stagekey . "', '" . $deptid_key . "', '" . $files_val . "', '" . $db->real_escape_string(mf_clean_optional($files_val, isset($_POST['optional'][$stagekey][$deptid_key]) ? $_POST['optional'][$stagekey][$deptid_key] : '')) . "'," . $rules_sql . ",'" . mf_clean_list($_POST['folders'][$stagekey][$deptid_key]) . "'," . (empty($_POST['cutmove'][$stagekey][$deptid_key]) ? 0 : 1) . "," . (empty($_POST['cutopt'][$stagekey][$deptid_key]) ? 0 : 1) . ",'" . $_COOKIE['user_id'] . "');";
             $db->query($insert_query_mov_files) or die($db->error);
