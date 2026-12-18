@@ -1,10 +1,11 @@
 <?php include "includes/includes.php";
 /* All departments' file movements of one customer + journal + input type on one screen (/centralmovefiles),
-   and "copy this setup to other journals of the customer". Adding a new source department stays on Add File Movement. */
+   and "copy this setup to other journals of the customer". A new source department can be added here too (action addsrc), so a journal can be set up completely on this screen. */
 include_once __DIR__.'/includes/change_log_mail.php';
 require_once __DIR__.'/includes/mf_cut.php'; mf_cut_ensure($db);
 require_once __DIR__.'/includes/mf_input_type.php'; mf_input_ensure($db);
 require_once __DIR__.'/includes/mf_optional.php'; mf_optional_ensure($db);
+require_once __DIR__.'/includes/move_naming.php';
 
 function mfc_h($v) { return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8'); }
 
@@ -32,10 +33,18 @@ if ($action === 'save' && $cust_id && $j_id) {
 				'cut_optional' => empty($c['cutopt']) ? 0 : 1,
 			);
 			$new['optional_files'] = substr(mf_clean_optional($new['move_files'], (string)$c['optional']), 0, 125);
+			/* naming rules per extension (mandatory and optional ones); an unusable pattern stops this row from being saved */
+			$posted_rules = isset($c['rules']) ? json_decode((string)$c['rules'], true) : mfn_parse_rules($old['move_name_rules']);
+			if (!is_array($posted_rules)) { $posted_rules = array(); }
+			$bad = array();
+			foreach ($posted_rules as $re => $pt) { $m = is_string($pt) ? mfn_validate_pattern($pt) : 'is not valid text'; if ($m !== '') { $bad[] = '.'.$re.' '.$m; } }
+			if ($bad) { $err = 'Some naming rules were not saved (stage '.$old['stage'].', dept '.$old['dept_id'].'): '.implode('; ', $bad); continue; }
+			$rj = mfn_rules_from_post($new['move_files'], $posted_rules, $new['optional_files']);
+			$new['move_name_rules'] = $rj === null ? '' : $rj;
 			$set = array();
 			foreach ($new as $k => $v) {
 				if ((string)$old[$k] === (string)$v) { continue; }
-				$set[] = "`".$k."` = '".$db->real_escape_string($v)."'";
+				$set[] = ($k === 'move_name_rules' && $v === '') ? "`move_name_rules` = NULL" : "`".$k."` = '".$db->real_escape_string($v)."'";
 				$logs[$old['mf_id']][] = "Stage: ".$old['stage']." | Dept: ".$old['dept_id']." | ".$k." : '".$old[$k]."' -> '".$v."'";
 			}
 			if (!$set) { continue; }
@@ -49,6 +58,39 @@ if ($action === 'save' && $cust_id && $j_id) {
 		$msg = $saved.' row(s) updated.';
 	}
 }
+
+/* New source department: creates its record with an empty row for every stage and destination department (same shape as Add File Movement),
+   then returns to this screen with that department opened. Nothing is moved until files / folders are entered and saved. */
+if ($action === 'addsrc' && $cust_id && $j_id) {
+	$src = (int)(isset($_POST['src_dept']) ? $_POST['src_dept'] : 0);
+	$chk = $db->query("SELECT dept_code FROM adm_dept_master WHERE dept_code = ".$src);
+	$dup = $db->query("SELECT mf_id FROM inw_move_files WHERE cust_id = ".$cust_id." AND j_id = ".$j_id." AND input_type = '".$it_sql."' AND dept_id = ".$src." LIMIT 1");
+	if (!$src || !$chk || !$chk->num_rows) { $err = 'Choose the department to add.'; }
+	elseif ($dup && $dup->num_rows) { $err = 'This department already has a file movement for this customer, journal and input type.'; }
+	else {
+		$uid = (int)(isset($_COOKIE['user_id']) ? $_COOKIE['user_id'] : 0);
+		$dests = array();
+		$r = $db->query("SELECT dept_code FROM adm_dept_master WHERE parent_id = 0 ORDER BY dept_name");
+		while ($r && ($x = $r->fetch_assoc())) { $dests[] = (int)$x['dept_code']; }
+		$db->begin_transaction();
+		$ok = $db->query("INSERT INTO inw_move_files (cust_id, j_id, b_id, dept_id, input_type, created_by, created_on) VALUES (".$cust_id.", ".$j_id.", '', ".$src.", '".$it_sql."', ".$uid.", NOW())");
+		$mf = (int)$db->insert_id;
+		foreach (array_keys($project_status_types) as $st) {
+			foreach ($dests as $d) {
+				$ok = $ok && $db->query("INSERT INTO inw_move_files_dept_wise (mf_id, stage, dept_id, move_files, optional_files, move_folders, cut_move, cut_optional, created_by) VALUES (".$mf.", '".$db->real_escape_string($st)."', ".$d.", '', '', '', 0, 0, ".$uid.")");
+			}
+		}
+		if ($ok && $mf) {
+			$db->commit();
+			try { send_change_log_mail('Move Files', $mf, "[Move Files added from the centralized screen]\r\n  Customer: ".$cust_id."\r\n  Journal: ".$j_id."\r\n  Department: ".$src."\r\n  Input type: ".$input_type, 1); }
+			catch (Exception $e) { error_log('move-files-central change-log mail failed: '.$e->getMessage()); }
+			header('Location: '.$_COOKIE['set_url'].'/centralmovefiles?'.http_build_query(array('cust_id' => $cust_id, 'j_id' => $j_id, 'input_type' => $input_type, 'new_src' => $src)));
+			exit;
+		}
+		$db->rollback(); $err = 'The department could not be added: '.$db->error;
+	}
+}
+if (isset($_GET['new_src']) && $msg === '') { $msg = 'Department added. Choose where its files go, enter the file types and save.'; }
 
 /* What a copy would touch: per chosen journal and source department, EVERY record that journal already has for it
    (old duplicates included, so none keeps outdated settings); an empty list means a new record is created.
@@ -103,7 +145,7 @@ if ($action === 'preview' && $cust_id && $j_id) {
 		if ($v['files'] !== '') { $p[] = $v['files'].($v['cut'] ? ' (cut)' : ''); }
 		if ($v['optional'] !== '') { $p[] = 'optional '.$v['optional'].($v['cutopt'] ? ' (cut)' : ''); }
 		if ($v['folders'] !== '') { $p[] = 'folders '.$v['folders']; }
-		if ($v['rules'] !== '') { $p[] = 'with naming rules'; }
+		if ($v['rules'] !== '') { $p[] = 'naming rules '.mfn_describe($v['rules']); }
 		return implode(', ', $p);
 	};
 	$cache = array();
@@ -248,6 +290,29 @@ $dname = function ($c) use ($dept) { return isset($dept[$c]) ? $dept[$c] : $c; }
       .mfc-pop table{width:100%;border-collapse:collapse}.mfc-pop th,.mfc-pop td{padding:5px 8px;border-top:1px solid #eef1f5;text-align:left;vertical-align:top}
       .mfc-pop th{font-size:11px;text-transform:uppercase;color:#8a97a6}.mfc-pop tr.added td{background:#eef8f0}.mfc-pop tr.removed td{background:#fdecec}.mfc-pop tr.changed td{background:#fff8e8}
       .mfc-pop .warn{color:#a15c00;margin:6px 0}
+      .mfc .addsrc{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 16px}.mfc .addsrc div{flex:1 1 280px;font-size:13px;color:#14304a}.mfc .addsrc small{display:block;font-size:12px;color:#6b7785}.mfc .addsrc select{width:260px}
+      .mfc .mf-chips{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-top:4px;font-size:11px;line-height:1.2}
+      .mfc .mf-chips:empty{display:none}
+      .mfc .mf-chip{display:inline-flex;gap:4px;align-items:center;max-width:100%;padding:2px 8px;border-radius:10px;background:#eaf0f9;color:#2c5f9e;cursor:pointer;border:0}
+      .mfc .mf-chip b{font-weight:700}.mfc .mf-chip span{color:#14304a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:130px}
+      .mfc .mf-chip.none{background:#f3f4f6;color:#8a97ab}.mfc .mf-chip.none span{color:#8a97ab}
+      .mfc .mf-edit{border:0;background:none;color:#2c5f9e;font-weight:600;padding:0 2px;cursor:pointer;text-decoration:underline}
+      .mfr-ov{position:fixed;inset:0;background:rgba(20,35,60,.5);z-index:3000;display:flex;align-items:center;justify-content:center;padding:12px}
+      .mfr-box{background:#fff;border-radius:16px;width:560px;max-width:100%;max-height:92vh;overflow:auto;box-shadow:0 20px 60px rgba(20,35,60,.35);font-size:13px;color:#223}
+      .mfr-h{background:linear-gradient(90deg,#e8863a,#de7a2a);color:#fff;padding:14px 20px;border-radius:16px 16px 0 0;font-weight:700;font-size:15px}
+      .mfr-h small{display:block;font-weight:400;opacity:.9;font-size:12px}
+      .mfr-b{padding:16px 20px;text-align:left}
+      .mfr-try{display:flex;gap:10px;flex-wrap:wrap;background:#f3f6fb;border-radius:10px;padding:10px 12px;margin-bottom:12px}
+      .mfr-try label{flex:1 1 200px;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#5b6b7b;margin:0}
+      .mfr-try input,.mfr-row input{width:100%;height:32px;font-size:13px;border:1px solid #cfd8e6;border-radius:8px;padding:2px 10px;margin-top:3px;background:#fff;color:#14304a;box-sizing:border-box}
+      .mfr-row{display:grid;grid-template-columns:62px 1fr 26px;gap:8px;align-items:center;margin-bottom:8px}
+      .mfr-row .mfr-ext{font-weight:700;color:#2c5f9e;background:#eaf0f9;border-radius:8px;padding:5px 0;text-align:center}
+      .mfr-row input{margin:0}.mfr-row input.mfr-bad{border-color:#c0392b;background:#fdf1ef}
+      .mfr-res{font-size:16px;text-align:center}.mfr-ok{color:#2e8b57}.mfr-no{color:#c0392b}.mfr-na{color:#b4bfcc}
+      .mfr-help{margin:6px 0 0;color:#667;font-size:12px;line-height:1.6}.mfr-help code{background:#f3f6fb;padding:0 4px;border-radius:4px}
+      .mfr-multi{margin:10px 0 0;padding:9px 12px;border-radius:10px;background:#fff7e8;border:1px solid #f2dcae;color:#4a3a14;font-size:12px;line-height:1.6}.mfr-multi code{background:#fff;padding:0 4px;border-radius:4px}
+      .mfr-f{padding:12px 20px;border-top:1px solid #eef1f6;display:flex;justify-content:flex-end;gap:8px}
+      .mfr-f button{border-radius:10px;padding:8px 22px;font-weight:700;border:1px solid #cfd8e6;background:#fff;color:#1d3557}.mfr-f button.mfr-apply{background:#1d3557;border-color:#1d3557;color:#fff}
       @media (max-width:900px){.mfc .filters{grid-template-columns:1fr}.mfc .gh{display:none}.mfc .grid{grid-template-columns:1fr 1fr}.mfc .to{grid-column:1/-1}}
     </style>
   </head>
@@ -276,10 +341,26 @@ $dname = function ($c) use ($dept) { return isset($dept[$c]) ? $dept[$c] : $c; }
         </select></div>
       </form>
 
+      <?php if ($cust_id && $j_id) {
+        $have = array();
+        $r = $db->query("SELECT dept_id FROM inw_move_files WHERE cust_id = ".$cust_id." AND j_id = ".$j_id." AND input_type = '".$it_sql."'");
+        while ($r && ($x = $r->fetch_assoc())) { $have[(int)$x['dept_id']] = 1; }
+        $free = array(); foreach ($dept as $code => $nm) { if (!isset($have[(int)$code])) { $free[$code] = $nm; } }
+        asort($free); ?>
+        <form method="post" class="box addsrc">
+          <input type="hidden" name="action" value="addsrc">
+          <div><b>Set up a new source department</b><small>Files move <em>from</em> this department to the others. It is added to this journal and input type; you then fill in the destinations below.</small></div>
+          <select name="src_dept" class="form-select form-select-sm" required<?php echo $free ? '' : ' disabled'; ?>>
+            <option value=""><?php echo $free ? 'Select department' : 'All departments are already set up'; ?></option>
+            <?php foreach ($free as $code => $nm) { ?><option value="<?php echo (int)$code; ?>"><?php echo mfc_h($nm); ?></option><?php } ?>
+          </select>
+          <button type="submit" class="btn btn-primary btn-sm"<?php echo $free ? '' : ' disabled'; ?>>+ Add department</button>
+        </form>
+      <?php } ?>
       <?php if (!$cust_id || !$j_id) { ?>
         <div class="box quiet">Choose a customer and a journal to see its file movements.</div>
       <?php } elseif (!$rows) { ?>
-        <div class="box quiet">No file movement is configured for this journal and input type. <a href="<?php echo mfc_h($_COOKIE['set_url']); ?>/addmovefiles">Add File Movement</a></div>
+        <div class="box quiet">No file movement is configured for this journal and input type yet. Use <b>Add department</b> above to start.</div>
       <?php } else { ?>
         <div class="tabs">
           <?php foreach ($project_status_types as $st => $label) { if (empty($rows[$st])) { continue; }
@@ -304,8 +385,8 @@ $dname = function ($c) use ($dept) { return isset($dept[$c]) ? $dept[$c] : $c; }
               <?php foreach ($list as $x) { ?>
                 <div class="grid mv<?php echo $used($x) ? '' : ' empty'; ?>" data-id="<?php echo (int)$x['f_id']; ?>">
                   <div class="to">&rarr; <?php echo mfc_h($dname($x['dept_id'])); ?></div>
-                  <div><input type="text" class="form-control" data-k="files" maxlength="125" placeholder="e.g. docx|pdf" value="<?php echo mfc_h($x['move_files']); ?>"></div>
-                  <div><input type="text" class="form-control" data-k="optional" maxlength="125" placeholder="e.g. zip" value="<?php echo mfc_h($x['optional_files']); ?>"></div>
+                  <div><input type="text" class="form-control" data-k="files" maxlength="125" placeholder="e.g. docx|pdf" value="<?php echo mfc_h($x['move_files']); ?>"><div class="mf-chips" data-c="files"></div></div>
+                  <div><input type="text" class="form-control" data-k="optional" maxlength="125" placeholder="e.g. zip" value="<?php echo mfc_h($x['optional_files']); ?>"><div class="mf-chips" data-c="optional"></div><input type="hidden" data-k="rules" value="<?php echo mfc_h($x['move_name_rules']); ?>"></div>
                   <div><input type="text" class="form-control" data-k="folders" maxlength="125" placeholder="folder name" value="<?php echo mfc_h($x['move_folders']); ?>"></div>
                   <div class="cut"><input type="checkbox" data-k="cut" title="Move the mandatory files and folders instead of copying"<?php echo $x['cut_move'] ? ' checked' : ''; ?>></div>
                   <div class="cut"><input type="checkbox" data-k="cutopt" title="Move the optional files instead of copying"<?php echo $x['cut_optional'] ? ' checked' : ''; ?>></div>
@@ -375,6 +456,91 @@ $dname = function ($c) use ($dept) { return isset($dept[$c]) ? $dept[$c] : $c; }
     var $card = $(this).closest('.pane').find('.card-x[data-src="' + $(this).data('src') + '"]').addClass('shown');
     $(this).remove(); $card[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
   });
+  /* ---- file naming rules per extension (mandatory and optional), kept in the hidden data-k="rules" input of each row ---- */
+  function exts(v) { var seen = {}, out = []; $.each(String(v || '').split('|'), function (i, e) { e = $.trim(e).replace(/^\.+/, '').toLowerCase(); if (e && /^[a-z0-9_\-]+$/.test(e) && !seen[e]) { seen[e] = 1; out.push(e); } }); return out; }
+  function rxEsc(s) { return String(s).replace(/[.*+?^${}()|[\]\\\/\-]/g, '\\$&'); }
+  function toRegex1(pat, pid) {
+    try {
+      if (pat.length > 2 && pat.charAt(0) === '~' && pat.slice(-1) === '~') { return new RegExp(pat.slice(1, -1).split('{pubid}').join(rxEsc(pid)), 'i'); }
+      var re = '';
+      $.each(pat.split(/(\{pubid\}|\[[^\]]*\]|\*|\?)/), function (i, p) {
+        if (p === '') { return; }
+        if (p === '{pubid}') { re += rxEsc(pid); } else if (p === '*') { re += '.*'; } else if (p === '?') { re += '.'; }
+        else if (p.charAt(0) === '[' && p.slice(-1) === ']' && p.length > 2) { re += '[' + rxEsc(p.slice(1, -1)) + ']'; } else { re += rxEsc(p); }
+      });
+      return new RegExp('^' + re + '$', 'i');
+    } catch (e) { return null; }
+  }
+  function toRegex(pat, pid) {
+    pat = $.trim(pat); if (!pat) { return null; }
+    var alts = (pat.length > 2 && pat.charAt(0) === '~' && pat.slice(-1) === '~') ? [pat] : $.grep($.map(pat.split(','), $.trim), function (a) { return a !== ''; });
+    var res = [], ok = alts.length > 0;
+    $.each(alts, function (i, a) { var r = toRegex1(a, pid); if (!r) { ok = false; } else { res.push(r); } });
+    return ok ? { test: function (s) { for (var i = 0; i < res.length; i++) { if (res[i].test(s)) { return true; } } return false; } } : null;
+  }
+  function rulesOf($mv) { var o = {}; try { o = JSON.parse($mv.find('[data-k="rules"]').val() || '{}') || {}; } catch (e) {} return o; }
+  function reqOpt($mv) { var f = exts($mv.find('[data-k="files"]').val()), o = $.grep(exts($mv.find('[data-k="optional"]').val()), function (e) { return $.inArray(e, f) === -1; }); return { f: f, o: o }; }
+  function chipBtn(e, r) {
+    var has = $.trim(r[e] || '') !== '', $b = $('<button type="button" class="mf-chip"><b></b><span></span></button>').toggleClass('none', !has).attr('title', has ? 'File name rule for .' + e : 'No file name rule: every .' + e + ' file moves');
+    $b.find('b').text('.' + e); $b.find('span').text(has ? r[e] : 'any file'); return $b;
+  }
+  function chips($mv) {
+    var r = rulesOf($mv), x = reqOpt($mv);
+    $.each({ files: x.f, optional: x.o }, function (k, list) {
+      var $c = $mv.find('.mf-chips[data-c="' + k + '"]').empty();
+      $.each(list, function (i, e) { $c.append(chipBtn(e, r)); });
+      if (list.length) { $c.append('<button type="button" class="mf-edit">Naming rules</button>'); }
+    });
+  }
+  function storeRules($mv, r) {
+    var cur = rulesOf($mv), same = JSON.stringify(cur) === JSON.stringify(r);
+    if (!same) { $mv.find('[data-k="rules"]').val($.isEmptyObject(r) ? '' : JSON.stringify(r)).trigger('change'); }
+    chips($mv);
+  }
+  function syncRules($mv) {   /* an extension that is no longer in either box loses its rule */
+    var cur = rulesOf($mv), x = reqOpt($mv), keep = {};
+    $.each(x.f.concat(x.o), function (i, e) { if (cur[e]) { keep[e] = cur[e]; } });
+    storeRules($mv, keep);
+  }
+  function openRules($mv) {
+    var x = reqOpt($mv), list = x.f.concat(x.o); if (!list.length) { return; }
+    var rules = rulesOf($mv), stage = $.trim($('.mfc .tabs button.on').clone().children().remove().end().text());
+    var $ov = $('<div class="mfr-ov"><div class="mfr-box"><div class="mfr-h">File naming rules<small></small></div><div class="mfr-b"></div><div class="mfr-f"><button type="button" class="mfr-cancel">Cancel</button><button type="button" class="mfr-apply">Apply</button></div></div></div>');
+    $ov.find('small').text($mv.closest('.card-x').find('.from').text().replace(/\s+/g, ' ') + ' ' + $.trim($mv.find('.to').text()) + ' · ' + stage + ' · only matching files move to this department');
+    var $b = $ov.find('.mfr-b');
+    $b.append('<div class="mfr-try"><label>Sample pub id<input type="text" class="mfr-pid" value="ABC-123_x" autocomplete="off"></label><label>Try a file name<input type="text" class="mfr-file" placeholder="e.g. ABC-123_x_final.docx" autocomplete="off"></label></div>');
+    $.each(list, function (i, e) {
+      var opt = $.inArray(e, x.o) !== -1, $r = $('<div class="mfr-row"><span class="mfr-ext"></span><input type="text" maxlength="200" class="mfr-pat" autocomplete="off"><span class="mfr-res"></span></div>');
+      $r.find('.mfr-ext').text('.' + e).attr('title', opt ? 'Optional file type' : '');
+      $r.find('.mfr-pat').data('ext', e).val(rules[e] || '').attr('placeholder', (opt ? 'optional file - ' : '') + 'empty = every file of this type moves'); $b.append($r);
+    });
+    $b.append('<div class="mfr-multi"><b>Need more than one file name for the same type?</b> Write them in the same box, separated by a comma. A file moves if its name matches <u>any one</u> of them.<br>e.g. <code>{pubid}_2, {pubid}_note</code><br>Use a comma only here. Use <code>|</code> only in the file boxes, to separate file types.</div>');
+    $b.append('<div class="mfr-help"><b>Fixed names</b> work as they are: <code>cover</code> or <code>main.tex</code> moves only that file.<br><code>{pubid}</code> the article pub id &nbsp; <code>*</code> anything &nbsp; <code>?</code> one character &nbsp; <code>[-_]</code> one of these<br>Full regex between tildes: <code>~^{pubid}(_rev\\d+)?$~</code></div>');
+    function check() {
+      var pid = $.trim($ov.find('.mfr-pid').val()), file = $.trim($ov.find('.mfr-file').val()), m = /^(.*)\.([^.]+)$/.exec(file);
+      $ov.find('.mfr-row').each(function () {
+        var $in = $(this).find('.mfr-pat'), e = $in.data('ext'), pat = $.trim($in.val()), $res = $(this).find('.mfr-res'), re = pat ? toRegex(pat, pid) : null;
+        $in.toggleClass('mfr-bad', !!pat && !re);
+        if (!file || !m || m[2].toLowerCase() !== e) { $res.attr('class', 'mfr-res mfr-na').text('·').attr('title', ''); return; }
+        var ok = !pat || (re && (re.test(m[1]) || re.test(file)));
+        $res.attr('class', 'mfr-res ' + (ok ? 'mfr-ok' : 'mfr-no')).text(ok ? '✓' : '✗').attr('title', ok ? 'this file would move' : 'does not match: this file would NOT move');
+      });
+    }
+    $ov.on('input', 'input', check);
+    function close() { $(document).off('keydown.mfr'); $ov.remove(); }
+    $ov.on('click', '.mfr-cancel', close).on('click', function (ev) { if (ev.target === this) { close(); } });
+    $(document).on('keydown.mfr', function (ev) { if (ev.key === 'Escape') { close(); } });
+    $ov.on('click', '.mfr-apply', function () {
+      var out = {}, bad = false;
+      $ov.find('.mfr-pat').each(function () { var p = $.trim(this.value); if (!p) { return; } if (!toRegex(p, 'X-1')) { bad = true; $(this).addClass('mfr-bad'); return; } out[$(this).data('ext')] = p; });
+      if (bad) { return; }
+      storeRules($mv, out); close();
+    });
+    $('body').append($ov); check(); $ov.find('.mfr-pat').first().focus();
+  }
+  $(document).on('input change', '.mfc .mv [data-k="files"], .mfc .mv [data-k="optional"]', function () { syncRules($(this).closest('.mv')); });
+  $(document).on('click', '.mfc .mf-chip, .mfc .mf-edit', function () { openRules($(this).closest('.mv')); });
+  $('.mfc .mv').each(function () { chips($(this)); });
   function dirty(el) { return el.type === 'checkbox' ? el.checked !== el.defaultChecked : el.value !== el.defaultValue; }
   function changed() { return $('.mfc .mv').filter(function () { return $(this).find('[data-k]').toArray().some(dirty); }); }
   function refresh() {
@@ -388,6 +554,7 @@ $dname = function ($c) use ($dept) { return isset($dept[$c]) ? $dept[$c] : $c; }
   refresh();   /* the browser may restore typed values when coming back to the page */
   $('#mfc-undo').on('click', function () {
     $('.mfc .mv [data-k]').each(function () { if (this.type === 'checkbox') { this.checked = this.defaultChecked; } else { this.value = this.defaultValue; } });
+    $('.mfc .mv').each(function () { chips($(this)); });
     refresh();
   });
   /* only the edited rows are posted: a journal has far more inputs than PHP's max_input_vars allows */
@@ -414,6 +581,8 @@ $dname = function ($c) use ($dept) { return isset($dept[$c]) ? $dept[$c] : $c; }
   $('#mfc-every').on('click', function () { $('#mfc-copy .chip:visible input').prop('checked', true); picked(); });
   $('#mfc-none').on('click', function () { $('#mfc-copy [name="targets[]"]').prop('checked', false); picked(); });
   picked();
+  var ns = <?php echo (int)(isset($_GET['new_src']) ? $_GET['new_src'] : 0); ?>;   /* just added from this screen: open its card */
+  if (ns) { $('.mfc .pane:not([hidden]) .open-src[data-src="' + ns + '"]').first().click(); }
   /* copy: first show everything that will change, copy only on Confirm */
   function el(tag, cls, text) { var $e = $('<' + tag + '>'); if (cls) { $e.addClass(cls); } if (text !== undefined) { $e.text(text); } return $e; }
   function closePop() { $('.mfc-pop').remove(); $(document).off('keydown.mfcpop'); $('#mfc-copy-go').prop('disabled', false).text('Copy setup'); }
