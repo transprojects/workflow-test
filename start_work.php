@@ -1587,7 +1587,7 @@ if($app_res['department_id']==24 && $app_res['stage']=='FP')
 
 			<div id="email_error_box" style="color:red; margin-top:8px;"></div>
 			<?php 
-			if($app_res['cust_id']=="42")
+			if($app_res['cust_id']=="42" || $app_res['cust_id']=="77")
 			{
 			?>
 			<div class="col-12 col-sm-6 col-lg-6"> <!-- Increased col width -->

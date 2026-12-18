@@ -2645,7 +2645,7 @@ if($app_res['department_id']==24 && $app_res['stage']=='FP')
      <label class="mb-2">Corresponding Author Email ID :<span style="color: red">*</span></label>
      <input type="text" readonly style="background:#f1f5f9;cursor:not-allowed;width:100%;" name="corresponding_mail" id="corresponding_mail" class="form-control" required placeholder="Corresponding Author Email ID" value="<?php echo $app_res['corresponding_mail']; ?>">
     </div>
-    <?php if($app_res['cust_id']=="42"){ ?>
+    <?php if($app_res['cust_id']=="42" || $app_res['cust_id']=="77"){ ?>
     <div style="grid-column:1/-1;min-width:0;">
      <label class="mb-2">Co-Author Email ID :<span style="color: red">*</span></label>
      <input type="text" readonly style="background:#f1f5f9;cursor:not-allowed;width:100%;" name="corresponding_other_author" id="corresponding_other_author" class="form-control" required placeholder="Co-Author Email ID" value="<?php echo $app_res['corresponding_other_author']; ?>">
