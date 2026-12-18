@@ -68,7 +68,7 @@ file_put_contents($run_dir . '/_meta.json', json_encode(array(
 )));
 
 // Prepend any declared helper-tool folders to PATH so bare-name subprocess calls
-// (e.g. IAPQualityChecker.exe shelling out to "xsltproc") can find them, without
+// (e.g. IAPXMLVALIDATOR.exe shelling out to "xsltproc") can find them, without
 // needing a system-wide PATH change.
 if (!empty($tool['path_dirs'])) {
 	$path_prefix = '';

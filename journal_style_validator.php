@@ -137,7 +137,7 @@ $journal_label = $journal_row ? trim($journal_row['j_code'] . ' - ' . $journal_r
 
 // Map customer + department to the validator exe that applies to this article.
 // PeerJ's XMLQualityChecker.exe decides pass/fail itself and writes {pub_id}.pass.txt
-// on success or {pub_id}.qc.html on failure. IAP's IAPQualityChecker.exe always writes
+// on success or {pub_id}.qc.html on failure. IAP's IAPXMLVALIDATOR.exe always writes
 // a single report (_{pub_id}-validation-report.html, regardless of outcome) and encodes
 // the verdict as data-well-formed/data-base-errors/data-base-warnings on <body> — so for
 // IAP we parse that report ourselves and write the pass marker PHP-side.
@@ -148,7 +148,7 @@ if (($cust_name === 'PeerJ' || $cust_name === 'TSP') && $dept_name === 'CE') {
 	// Same exe and notify list, but TSP gets its own tool key so its reports/log rows go under Tool_Reports/tsp/ and are labelled TSP.
 	$qc_tool_key = ($cust_name === 'TSP') ? 'tsp' : 'peerj';
 } elseif ($cust_name === 'IAP' && $dept_name === 'XML') {
-	$validator_exe = $tools_dir . 'IAPQualityChecker.exe';
+	$validator_exe = $tools_dir . 'IAPXMLVALIDATOR.exe';
 	$validator_kind = 'iap';
 	$qc_tool_key = 'iap';
 } else {
@@ -183,7 +183,7 @@ if ($validator_kind === 'iap') {
 		$xml_file = $folder . $row['pub_id'] . ".xml"; // keep a sensible path for the "not found" message below
 	}
 
-	// IAPQualityChecker.exe's report naming has varied across builds: older builds always
+	// IAPXMLVALIDATOR.exe's report naming has varied across builds: older builds always
 	// prefixed with the department folder's ACTUAL on-disk name (which can differ in case
 	// from $dept_name, the DB value — same class of mismatch as pub_id vs the real filename),
 	// i.e. {parent_folder_name}_{input_filename}-validation-report.html. The build introduced
@@ -235,7 +235,7 @@ if ($action == 'run') {
 	}
 
 	if ($validator_kind === 'iap') {
-		// IAPQualityChecker.exe shells out to "xsltproc" by bare name for the PMC
+		// IAPXMLVALIDATOR.exe shells out to "xsltproc" by bare name for the PMC
 		// style check (JATS 1.3 articles) and relies on it being on PATH. Rather than
 		// require a system-wide PATH change + web server restart, look for it dropped
 		// alongside the other tools and prepend that folder to THIS process's PATH —

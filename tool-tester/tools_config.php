@@ -17,7 +17,7 @@
 //                 there is no shell-injection surface here.
 //   path_dirs     Optional list of folders to prepend to PATH before running this
 //                 tool, for tools that shell out to a helper program by bare name
-//                 (e.g. IAPQualityChecker.exe calling "xsltproc"). Missing folders
+//                 (e.g. IAPXMLVALIDATOR.exe calling "xsltproc"). Missing folders
 //                 are silently skipped.
 
 // Folder holding the validator .exe files. Live server uses C:\LAMP\...\workflow-tools;
@@ -55,8 +55,8 @@ return array(
 	),
 
 	'iap_style_validator' => array(
-		'label'      => 'IAP Style Validator — IAPQualityChecker.exe',
-		'exe'        => $tools_dir . 'IAPQualityChecker.exe',
+		'label'      => 'IAP XML Validator — IAPXMLVALIDATOR.exe',
+		'exe'        => $tools_dir . 'IAPXMLVALIDATOR.exe',
 		'help'       => 'IAP journal XML validation tool. Force a JATS variant if auto-detection from DOCTYPE is not what you want to test.',
 		'accept_ext' => array('xml'),
 		'options'    => array(
