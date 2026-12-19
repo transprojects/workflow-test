@@ -12,7 +12,7 @@
 if (!defined('GODADDY_DB_IP')) { include_once __DIR__ . '/../global_ip_config_godaddy.php'; }
 
 const XM_MAIL_TO = 'marimuthu@transforma.in';   // used until recipients are saved on the schedule page
-const XM_MAIL_SETTING_ID = 2;                   // email_settings row of pm@transforma.in
+const XM_MAIL_SETTING_ID = 1;                   // email_settings row the email is sent from (address, name, password, server)
 const XM_LIVE_URL = 'http://103.66.12.3:8010/workflow-new/';   // same address the other workflow emails link to
 const XM_EVERY_4H = '00:00,04:00,08:00,12:00,16:00,20:00';   // starting schedule, and the "Every 4 hours" button
 const XM_GRACE_MIN = 60;                        // a scheduled time missed by more than this is skipped
@@ -589,7 +589,7 @@ function xm_send($db, $res, $report_url, $test_to = '')
     $r = $db->query("SELECT * FROM email_settings WHERE id = " . (int) XM_MAIL_SETTING_ID);
     $es = $r ? $r->fetch_assoc() : null;
     if (!$es || empty($es['from_password'])) {
-        return 'Failed: email_settings id ' . XM_MAIL_SETTING_ID . ' not found';
+        return 'Failed: email_settings id ' . XM_MAIL_SETTING_ID . ' is missing or has no password';
     }
     $s = $test_to === '' ? xm_schedule($db) : array('mail_to' => $test_to, 'mail_cc' => '', 'mail_bcc' => '');
     list($to) = xm_emails($s['mail_to']);
@@ -608,7 +608,7 @@ function xm_send($db, $res, $report_url, $test_to = '')
     $mail->Password = $es['from_password'];
     $mail->SMTPSecure = $es['secure'];
     $mail->From = $es['from_email'];
-    $mail->FromName = 'Transforma - PM';
+    $mail->FromName = $es['from_name'] ?: $es['from_email'];
     $mail->isHTML(true);
     $mail->Subject = ($test_to === '' ? '' : '[TEST] ') . xm_subject($res);
     $mail->Body = xm_email_html($res, $report_url);
