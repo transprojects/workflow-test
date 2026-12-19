@@ -122,6 +122,11 @@ if (isset($_POST['action']) && $_POST['action'] == 'update') {
 
     // Execute update
     if ($db->query($update_query)) {
+        // separate statement: the page keeps saving even where the retention column has not been added yet
+        if (isset($post['retention_years'])) {
+            try { $db->query("UPDATE adm_customer_master SET retention_years = " . max(2, min(25, (int)$post['retention_years'])) . " WHERE id = " . $log_cust_id); }
+            catch (Exception $x) { error_log('retention_years: ' . $x->getMessage()); }
+        }
         // Email the change log (text attachment); a mail failure must not block the save
         try {
             $new_c = $post;
@@ -487,6 +492,10 @@ $cat_info[] = $row;
                  <label class="mb-2">Article Delivery Options</label>
                  <input type="text" class="form-control" name="delivery_options" id="delivery_options" value="<?php echo $app_res['delivery_options']; ?>" placeholder="Enter Article Delivery Options">
                 </input>
+                </div>
+                <div class="col-12 col-sm-6 col-lg-4">
+                 <label class="mb-2">File retention (years after final delivery)</label>
+                 <input type="number" class="form-control" name="retention_years" id="retention_years" min="2" max="25" value="<?php echo max(2, (int)($app_res['retention_years'] ?? 2)); ?>">
                 </div>
                 <div class="col-12 col-sm-6 col-lg-4">
                  <label class="mb-2">Font Color</label>

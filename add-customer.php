@@ -108,6 +108,10 @@ if (isset($_POST['action']) && $_POST['action'] == 'insert') {
         $fu_errors[] = array('field' => '', 'label' => 'Database error:', 'msg' => $db->error);
     } else {
 
+    // separate statement: the page keeps saving even where the retention column has not been added yet
+    try { $db->query("UPDATE adm_customer_master SET retention_years = " . max(2, min(25, (int)($post['retention_years'] ?? 2))) . " WHERE id = " . (int)$db->insert_id); }
+    catch (Exception $x) { error_log('retention_years: ' . $x->getMessage()); }
+
     // Change-log entry + email for the new record
     log_row_added('Customer', change_log_ref(array('cust_name')), array_diff_key($_POST, array('action'=>1)), array('password','ftp_password','ftp_send_password','j_from_email_pwd'));
     header("Location: ".$_COOKIE['set_url']."/customers?msg=Successfully Added");
@@ -434,6 +438,10 @@ if (isset($_POST['action']) && $_POST['action'] == 'insert') {
                  <label class="mb-2">Article Delivery Options</label>
                  <input type="text" class="form-control" name="delivery_options" id="delivery_options" value="-" placeholder="Enter email">
                 </input>
+                </div>
+                <div class="col-12 col-sm-6 col-lg-4">
+                 <label class="mb-2">File retention (years after final delivery)</label>
+                 <input type="number" class="form-control" name="retention_years" id="retention_years" min="2" max="25" value="2">
                 </div>
                 <div class="col-12 col-sm-6 col-lg-4">
                  <label class="mb-2">Font Color</label>

@@ -7,6 +7,7 @@ date_default_timezone_set('Asia/Kolkata');
  * A run carries on if the user leaves the page: progress is kept in a file in the temp folder (one per user) and the page polls it.
  * Python 3: C:\Windows\py.exe as the other pages do, else searched on the PATH and in the usual install folders; set the environment variable WF_PYTHON if it is elsewhere. */
 
+const SC_ALLOW_DELETE = false;   // customers require files to be kept 2 years or more: dry run only until the OneDrive move is built
 const SC_MAX = 100;   // articles per run
 const SC_CHUNK = 5;   // articles handed to Python at a time; progress is saved after each chunk
 
@@ -28,81 +29,7 @@ if (!$me || !$menu || !in_array((string)$menu['smenu_id'], explode(',', (string)
 }
 if (empty($_SESSION['sc_token'])) { $_SESSION['sc_token'] = bin2hex(random_bytes(16)); }
 
-/* article folder as the workflow writes it: work_dir + volume_folder [+ issue/group folder] / pub_id */
-function sc_bases($a) {
-	require_once __DIR__ . '/includes/path_map.php';
-	$dir = rtrim(str_replace('\\', '/', (string)$a['work_dir']), '/') . '/';
-	$vol = trim(str_replace('\\', '/', (string)$a['volume_folder']), '/');
-	$grp = trim(str_replace('\\', '/', (string)$a['issueorgroup_folder']), '/');
-	if (strpos($dir . $vol . $grp, '..') !== false) { return array(); }
-	$base = $dir . ($vol !== '' ? $vol . '/' : '');
-	$paths = array($base . ($grp !== '' ? $grp . '/' : '') . $a['pub_id']);
-	/* creating an issue moves the article to <issue volume>/pub_id, but the old group folder stays on the record */
-	if ($grp !== '' && strpos((string)$a['stage'], 'ISS') === 0) { array_unshift($paths, $base . $a['pub_id']); }
-	$out = array();
-	$w = isset($GLOBALS['sc_where']) ? $GLOBALS['sc_where'] : 'p';          // p = production, d = downloads, both
-	$locs = array();
-	if ($w !== 'd') { $locs[] = false; }
-	if ($w !== 'p') { $locs[] = true; }
-	foreach ($locs as $downloads) {
-		foreach ($paths as $p) {
-			if ($downloads) { $p = str_replace('/production/', '/downloads/', $p); }
-			$real = wf_existing_dir($p);
-			if (is_dir($real)) { $out[] = $real; break; }        // first location that exists
-		}
-	}
-	return array_values(array_unique($out));
-}
-
-/* run a program (array: program, arguments), give it $input; returns array(stdout, stderr) */
-function sc_run($args, $input = '') {
-	if (!function_exists('proc_open')) { return array('', 'proc_open is disabled in php.ini.'); }
-	$err = tempnam(sys_get_temp_dir(), 'sc');
-	/* "call" first: cmd.exe then keeps the quotes, so a path like C:/Program Files/... is not cut at the space (any PHP version) */
-	$cmd = 'call "' . implode('" "', $args) . '"';
-	$p = @proc_open($cmd, array(0 => array('pipe', 'r'), 1 => array('pipe', 'w'), 2 => array('file', $err, 'w')), $io);
-	if (!is_resource($p)) { @unlink($err); return array('', 'The command could not be started.'); }
-	fwrite($io[0], $input); fclose($io[0]);
-	$out = stream_get_contents($io[1]); fclose($io[1]);
-	proc_close($p);
-	$msg = trim((string)@file_get_contents($err));
-	@unlink($err);
-	return array((string)$out, $msg);
-}
-
-/* the web server often runs without Python on its PATH, so the usual install folders are tried too */
-function sc_find_python(&$tried) {
-	/* py.exe is what the other workflow pages use (save_tme_data.php, ce_editor_start_work.php) */
-	$list = array_filter(array(getenv('WF_PYTHON'), 'C:/Windows/py.exe', 'python'));
-	foreach (array('C:/Python3*', 'C:/Program Files/Python3*', 'D:/Python3*', 'C:/Users/*/AppData/Local/Programs/Python/Python3*') as $dir) {
-		foreach (array_reverse((array)glob($dir . '/python.exe')) as $f) { if ($f) { $list[] = $f; } }
-	}
-	$list[] = 'python3';
-	$tried = '';
-	foreach ($list as $py) {
-		list($out, $msg) = sc_run(array($py, '-V'));
-		if (strpos($out . $msg, 'Python 3') === 0) { return $py; }
-		if ($tried === '') { $tried = $msg; }
-	}
-	return null;
-}
-
-function sc_python($payload) {
-	static $py = null;                           // looked for once per request
-	$tried = '';
-	if ($py === null) { $py = sc_find_python($tried); }
-	if ($py === null) {
-		error_log('stage_cleanup: Python 3 not found. ' . $tried);
-		return array('ok' => false, 'error' => 'Python 3 was not found on this server. Install it for all users, or set WF_PYTHON to the full path of python.exe. ' . mb_substr($tried, 0, 200));
-	}
-	list($out, $msg) = sc_run(array($py, __DIR__ . '/python-scripts/stage_cleanup/stage_cleanup.py'), json_encode($payload));
-	$res = json_decode($out, true);
-	if (!$res) {
-		error_log('stage_cleanup.py (' . $py . '): ' . $msg);
-		$res = array('ok' => false, 'error' => 'The Python script failed (' . $py . '): ' . ($msg !== '' ? mb_substr($msg, -300) : 'no output.'));
-	}
-	return $res;
-}
+require_once __DIR__ . '/includes/stage_folders.php';   // sc_bases(), sc_python()
 
 /* ---------- the run of this user: <file>.json = progress and result, <file>.lock = held while it is running ---------- */
 function sc_job_file($user) { return sys_get_temp_dir() . '/wf_stage_cleanup_' . sha1(__DIR__ . '|' . $user); }
@@ -185,7 +112,8 @@ if (isset($_POST['action'])) {
 			if ($job && $job['state'] === 'running') { $job['state'] = 'error'; $job['error'] = 'The run stopped before it finished. Check Recent activity.'; }
 		}
 		if ($job) {
-			$job['can_delete'] = sc_job_can_delete($job);
+			$job['can_delete'] = SC_ALLOW_DELETE && sc_job_can_delete($job);
+			$job['can_move'] = sc_job_can_delete($job);
 			$job['planned'] = array_map('intval', array_keys($job['approved']));
 			$job['age'] = time() - $job['updated'];
 			unset($job['approved']);
@@ -247,6 +175,16 @@ if (isset($_POST['action'])) {
 			if ($x['result'] === 'deleted') { $log[$k][$c]['deleted'] = $x['done_on']; }
 		}
 
+		/* copies whose folders went to OneDrive at the current stage (none still waiting or failed) */
+		$moved = array();
+		try {
+			$r = $db->query("SELECT m.a_id, m.copy_loc, MAX(m.stored_on) AS on_dt, SUM(m.status NOT IN ('stored','replaced')) AS open_rows, SUM(m.local_removed) AS removed
+				FROM inw_onedrive_archive m JOIN inw_inward_dtl i ON i.id = m.a_id AND i.stage = m.current_stage WHERE " . $where . " GROUP BY m.a_id, m.copy_loc");
+			while ($r && ($x = $r->fetch_assoc())) {
+				if (!(int)$x['open_rows'] && (int)$x['removed']) { $moved[(int)$x['a_id']][$x['copy_loc']] = $x['on_dt']; }
+			}
+		} catch (Exception $x) { /* OneDrive tables not added yet */ }
+
 		$rows = array();
 		$GLOBALS['sc_where'] = 'both';
 		$r = $db->query("SELECT i.id, i.pub_id, i.article_title, i.stage, i.status, i.recv_dt, i.due_dt, i.work_dir, i.volume_folder, i.issueorgroup_folder
@@ -257,14 +195,15 @@ if (isset($_POST['action'])) {
 			$copy = array();
 			foreach (array('p', 'd') as $c) {
 				$l = isset($log[(int)$x['id']][$c]) ? $log[(int)$x['id']][$c] : null;
-				if (!isset($has[$c])) { $copy[$c] = array('s' => 'none', 'on' => ''); }
+				if (isset($moved[(int)$x['id']][$c])) { $copy[$c] = array('s' => 'moved', 'on' => $moved[(int)$x['id']][$c]); }
+				elseif (!isset($has[$c])) { $copy[$c] = array('s' => 'none', 'on' => ''); }
 				elseif ($x['stage'] === 'REV1') { $copy[$c] = array('s' => 'nothing', 'on' => ''); }          // nothing older than the previous stage
 				elseif (!$l || $l['open']) { $copy[$c] = array('s' => 'pending', 'on' => ''); }
 				elseif ($l['deleted'] !== '') { $copy[$c] = array('s' => 'cleaned', 'on' => $l['deleted']); }
 				else { $copy[$c] = array('s' => 'nothing', 'on' => ''); }
 			}
 			$states = array($copy['p']['s'], $copy['d']['s']);
-			$done = in_array('cleaned', $states, true) || in_array('nothing', $states, true);
+			$done = in_array('cleaned', $states, true) || in_array('nothing', $states, true) || in_array('moved', $states, true);
 			if (in_array('pending', $states, true)) { $tab = $done ? 'partly' : 'pending'; }
 			else { $tab = $done ? 'done' : 'pending'; }                        // no folder at all: keep it in sight
 			$rows[] = array('id' => (int)$x['id'], 'pub_id' => $x['pub_id'], 'title' => html_entity_decode(strip_tags((string)$x['article_title'])), 'stage' => $x['stage'],
@@ -272,6 +211,19 @@ if (isset($_POST['action'])) {
 		}
 		$out(array('ok' => true, 'rows' => $rows));
 	}
+
+	if ($action === 'move') {
+		$prev = sc_job_load($file);
+		if (!sc_job_can_delete($prev) || !isset($_POST['batch']) || $prev['batch'] !== $_POST['batch']) { $out(array('ok' => false, 'error' => 'Run the dry run again before moving.')); }
+		require_once __DIR__ . '/includes/onedrive.php';
+		try { $res = od_queue($db, $prev['approved'], $me['user_name']); }
+		catch (Exception $x) { $out(array('ok' => false, 'error' => $x->getMessage())); }
+		$prev['state'] = 'done'; $prev['approved'] = array();             // a dry run is used once
+		sc_job_save($file, $prev);
+		$out(array('ok' => true, 'queued' => $res['queued'], 'skipped' => $res['skipped']));
+	}
+
+	if ($action === 'delete' && !SC_ALLOW_DELETE) { $out(array('ok' => false, 'error' => 'Deleting is turned off: files must be kept for the customer retention period.')); }
 
 	if ($action === 'dryrun' || $action === 'delete') {
 		$jobId = isset($_POST['job']) ? (string)$_POST['job'] : '';
@@ -429,7 +381,7 @@ $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (f
         <div class="af-field" style="min-width:280px;"><label>Journal</label><select class="form-control" id="sc-jour" disabled><option value="">Select journal</option></select></div>
         <div class="af-field search"><label>Search article</label><input class="form-control" type="text" id="sc-find" placeholder="Article ID or title"></div>
       </div>
-      <div class="sc-msg" style="margin-top:8px;">REV, PMC, FIN and ISSCOR stage articles are listed. The current stage and the stage before it are kept; older FP / REV / PMC / FIN / ISSCOR folders are deleted.</div>
+      <div class="sc-msg" style="margin-top:8px;">REV, PMC, FIN and ISSCOR stage articles are listed. Deleting is turned off because files must be kept for the customer retention period. A dry run lists the older folders; they can then be moved to OneDrive.</div>
       <div id="sc-jsize" style="margin-top:8px;font-size:13.5px;" hidden></div>
     </div>
   </div></div>
@@ -463,9 +415,14 @@ $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (f
         <div class="sc-msg">The run continues on the server. You can leave this page and come back to see the status.</div>
       </div>
       <div class="sc-scroll"><table class="sc-tbl">
-        <thead><tr><th>Article ID</th><th>Stage</th><th>Folders (red = delete, green = keep)</th><th>Result</th></tr></thead>
+        <thead><tr><th>Article ID</th><th>Stage</th><th>Folders (red = older, green = keep)</th><th>Result</th></tr></thead>
         <tbody id="sc-plan"></tbody>
       </table></div>
+      <div class="sc-bar" id="sc-movebar" hidden>
+        <button type="button" class="af-btn primary" id="sc-move"><i class="fa fa-cloud-upload"></i> Move to OneDrive</button>
+        <span class="sc-msg">Copies the older folders (red) to OneDrive in the background. See <a href="onedrive_archive.php">OneDrive Archive</a>.</span>
+      </div>
+      <div class="sc-msg sc-ok" id="sc-moved" style="margin-top:8px;"></div>
       <div class="sc-bar" id="sc-confirm" hidden>
         <input type="text" id="sc-word" placeholder="Type DELETE" autocomplete="off">
         <button type="button" class="af-btn sc-del" id="sc-go" disabled><i class="fa fa-trash"></i> Delete folders</button>
@@ -514,7 +471,7 @@ $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (f
 (function () {
   var TOKEN = <?php echo json_encode($_SESSION['sc_token']); ?>, MAX = <?php echo SC_MAX; ?>;
   var $id = function (i) { return document.getElementById(i); };
-  var batch = '', planned = [], busy = false;
+  var batch = '', planned = [], busy = false, moveBatch = '';
   function el(tag, text, cls) { var n = document.createElement(tag); if (text !== undefined) { n.textContent = text; } if (cls) { n.className = cls; } return n; }
   function size(b) { var u = ['B', 'KB', 'MB', 'GB', 'TB'], i = 0; while (b >= 1024 && i < 4) { b /= 1024; i++; } return (Math.round(b * 10) / 10) + ' ' + u[i]; }
   function err(t) { $id('sc-err').textContent = t || ''; }
@@ -548,6 +505,7 @@ $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (f
   }
   function copyCell(c) {
     if (c.s === 'cleaned') { return el('td', 'Cleaned ' + c.on.slice(0, 16), 'sc-ok'); }
+    if (c.s === 'moved') { return el('td', 'In OneDrive ' + c.on.slice(0, 16), 'sc-ok'); }
     if (c.s === 'pending') { return el('td', 'Pending', 'sc-bad'); }
     return el('td', c.s === 'nothing' ? 'Nothing to clean' : 'No folder', 'sc-msg');
   }
@@ -685,7 +643,7 @@ $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (f
       });
       if (a.folders.length) { cell.appendChild(el('div', a.folders.map(function (f) { return f.path; }).join('\n'), 'sc-msg')).style.whiteSpace = 'pre-line'; }
       tr.appendChild(cell);
-      var label = { ready: 'Ready to delete', nothing: 'Nothing to delete', skipped: 'Skipped', changed: 'Not deleted', done: 'Deleted', partial: 'Partly deleted' }[a.status] || a.status;
+      var label = { ready: 'Older folders found', nothing: 'No older folders', skipped: 'Skipped', changed: 'Not deleted', done: 'Deleted', partial: 'Partly deleted' }[a.status] || a.status;
       var res = el('td'); res.appendChild(el('div', label, a.status === 'done' || a.status === 'ready' ? 'sc-ok' : (a.status === 'nothing' ? 'sc-msg' : 'sc-bad')));
       res.appendChild(el('div', a.message, 'sc-msg')); tr.appendChild(res); tb.appendChild(tr);
       if (a.status === 'ready') { planned.push(a.id); }
@@ -700,6 +658,7 @@ $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (f
     planned = d.can_delete ? d.planned : [];
     batch = d.can_delete ? d.batch : '';
     $id('sc-confirm').hidden = !batch; $id('sc-word').value = ''; $id('sc-result').hidden = false;
+    moveBatch = d.can_move ? d.batch : ''; $id('sc-movebar').hidden = !moveBatch; $id('sc-move').disabled = false; $id('sc-moved').textContent = '';
     err(d.state === 'error' ? d.error : d.log_error);
   }
   /* the run lives on the server: the request starts it, the page only reads its saved progress */
@@ -729,6 +688,13 @@ $size = function ($b) { $u = array('B', 'KB', 'MB', 'GB', 'TB'); $i = 0; $b = (f
     poll(1000);
   }
   $id('sc-dry').onclick = function () { start({ action: 'dryrun', ids: ticked(), where: $id('sc-where').value }); };
+  $id('sc-move').onclick = function () {
+    var b = this; b.disabled = true; err('');
+    post({ action: 'move', batch: moveBatch }).then(function (d) {
+      $id('sc-movebar').hidden = true;
+      $id('sc-moved').textContent = d.queued + ' folder(s) queued for OneDrive' + (d.skipped ? ', ' + d.skipped + ' already queued or stored' : '') + '. Progress is on the OneDrive Archive page.';
+    }).catch(function (x) { b.disabled = false; err(x.message); });
+  };
   $id('sc-go').onclick = function () { start({ action: 'delete', ids: planned, batch: batch, confirm: $id('sc-word').value }); };
   watch();
 })();
