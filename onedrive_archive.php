@@ -117,9 +117,9 @@ $button = function ($action, $id, $label, $icon) use ($token, $e) {
     <div class="af-card od-card">
       <h2>Backups <span class="od-msg">newest 300</span></h2>
       <div class="od-scroll"><table class="od-tbl" id="od-backups">
-        <thead><tr><th>Article</th><th>Stage folder</th><th>Stored in (account / folder)</th><th>Size</th><th>Moved</th><th>Keep until</th><th>Status</th><th></th></tr></thead>
+        <thead><tr><th>Article</th><th>Stage folder</th><th>Stored in (account / folder)</th><th>Size</th><th>Moved</th><th>Keep until</th><th>Status</th><th>Restored by</th><th></th></tr></thead>
         <tbody>
-<?php if (!$rows || !$rows->num_rows) { ?><tr><td colspan="8" class="od-msg">Nothing yet. Use Stage Folder Cleanup: dry run, then Move to OneDrive.</td></tr><?php } ?>
+<?php if (!$rows || !$rows->num_rows) { ?><tr><td colspan="9" class="od-msg">Nothing yet. Use Stage Folder Cleanup: dry run, then Move to OneDrive.</td></tr><?php } ?>
 <?php while ($rows && ($x = $rows->fetch_assoc())) { $past = $x['retain_until'] && $x['retain_until'] < date('Y-m-d'); ?>
         <tr>
           <td><b><?php echo $e($x['pub_id']); ?></b><div class="od-msg"><?php echo $e(html_entity_decode((string)$x['cust_name']) . ' / ' . $x['j_code']); ?></div></td>
@@ -131,6 +131,8 @@ $button = function ($action, $id, $label, $icon) use ($token, $e) {
           <td><span class="<?php echo $x['status'] === 'failed' ? 'od-bad' : ($x['status'] === 'stored' ? 'od-ok' : ''); ?>"><?php echo $e($names[$x['status']] ?? $x['status']); ?></span>
             <div class="od-msg"><?php echo $e($x['status'] === 'stored' ? ($x['local_removed'] ? 'Removed from server' : 'Also on the server') : ''); ?></div>
             <div class="od-msg"><?php echo $e($x['message']); ?></div></td>
+          <td><?php /* restore_by is set when Restore is pressed; restored_on only when the files are back */
+			echo $x['restored_on'] ? $e($x['restore_by']) . '<div class="od-msg">' . $e($x['restored_on']) . '</div>' : '-'; ?></td>
           <td style="white-space:nowrap;"><?php
 			if ($x['status'] === 'stored' && $x['local_removed']) { echo $button('restore', $x['id'], 'Restore to server', 'undo'); }
 			if ($x['stored_on']) { echo $button('download', $x['id'], 'Download', 'download'); }
