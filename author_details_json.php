@@ -15,6 +15,9 @@ $res = mysqli_query($db, "SELECT corresponding_author, corresponding_mail, corre
 $row = $res ? mysqli_fetch_assoc($res) : null;
 if (!$row) { http_response_code(404); echo json_encode(array('ok' => false, 'error' => 'Article not found.')); exit; }
 
+// values may be stored as HTML codes (&#x00C7; ...); a page load decodes them, .val() does not
+foreach ($row as $k => $v) { $row[$k] = html_entity_decode((string) $v, ENT_QUOTES | ENT_HTML5, 'UTF-8'); }
+
 echo json_encode(array(
     'ok'     => true,
     'author' => (string) $row['corresponding_author'],
