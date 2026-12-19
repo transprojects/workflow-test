@@ -79,6 +79,12 @@ $sql = "SELECT *, DATEDIFF(COALESCE(resolved_on, NOW()), first_seen) AS days FRO
 
 $when = function ($v) { return $v ? date('d-M-Y H:i', strtotime($v)) : '-'; };
 
+/* next scheduled run; it only happens while the server task keeps calling in (every 5 minutes) */
+$sch = xm_schedule($db);
+$next = xm_next_run($sch, time());
+$nextText = $next ? 'Next scheduled run ' . date('D, d-M-Y H:i', $next) : 'Scheduled run is off';
+if ($next && (!$sch['last_tick'] || time() - strtotime($sch['last_tick']) > 15 * 60)) { $nextText .= ' - server task is not running'; }
+
 /* ---------- Excel (CSV) download ---------- */
 if ($get('export') === '1') {
 	while (ob_get_level() > 0) { ob_end_clean(); }
@@ -151,7 +157,7 @@ $link = function ($more) use ($state, $portal, $pub, $from, $to) {
   <div class="af-page" style="padding-bottom:0;">
     <div class="af-hero">
       <div><small>Reports</small><h1>Xperttrack Mismatch</h1>
-        <small id="xm-last"><?php echo $runs ?'Last check ' . $e($when($runs[0]['run_on'])) . ' by ' . $e($runs[0]['run_by']) : 'Not checked yet'; ?></small></div>
+        <small id="xm-last"><?php echo $runs ?'Last check ' . $e($when($runs[0]['run_on'])) . ' by ' . $e($runs[0]['run_by']) : 'Not checked yet'; ?><br><i class="fa fa-clock-o"></i> <?php echo $e($nextText); ?></small></div>
       <form class="xm-run" method="post" action="xperttrack_mismatch_report.php">
         <input type="hidden" name="token" value="<?php echo $e($_SESSION['xm_token']); ?>">
         <select class="form-control" name="portal" title="Portal to check"><option value="">All portals</option>
