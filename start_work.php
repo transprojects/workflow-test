@@ -3515,13 +3515,13 @@ function frcopy($src, $dest){
 
 			$update_other_author = '';
 			if (!empty($post['corresponding_other_author'])) {
-				$update_other_author = ", corresponding_other_author = '".$post['corresponding_other_author']."'";
+				$update_other_author = ", corresponding_other_author = '".mysqli_real_escape_string($db, $post['corresponding_other_author'])."'";
 			}
 
 			$prj_update_querys = mysqli_query($db, "
 				UPDATE inw_inward_dtl SET
-					corresponding_author = '".$post['corresponding_author']."',
-					corresponding_mail = '".$post['corresponding_mail']."'
+					corresponding_author = '".mysqli_real_escape_string($db, $post['corresponding_author'])."',
+					corresponding_mail = '".mysqli_real_escape_string($db, $post['corresponding_mail'])."'
 					".$update_other_author."
 					".$update_article_title."
 				WHERE id = ".$post['id']."
