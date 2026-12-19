@@ -24,22 +24,33 @@ if (!$ok) { http_response_code(403); exit('You do not have access to the Xperttr
 xm_ensure_tables($db);
 if (empty($_SESSION['xm_token'])) { $_SESSION['xm_token'] = bin2hex(random_bytes(16)); }
 
-/* ---------- "Check now" ---------- */
+/* ---------- "Check now" ----------
+ * The page calls this in the background (header X-Requested-With: fetch) and gets the result as JSON;
+ * without JavaScript the form posts normally and the message shows after the redirect. */
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+	$ajax = isset($_SERVER['HTTP_X_REQUESTED_WITH']) && $_SERVER['HTTP_X_REQUESTED_WITH'] === 'fetch';
 	if (!isset($_POST['token']) || !hash_equals($_SESSION['xm_token'], (string)$_POST['token'])) {
-		$_SESSION['xm_flash'] = array('bad', 'The page had expired. Please try again.');
+		$done = array('bad', 'The page had expired. Reload it and try again.');
 	} else {
 		set_time_limit(0);
 		$one = isset($_POST['portal']) && in_array($_POST['portal'], array_keys(xm_portals()), true) ? $_POST['portal'] : '';   // '' = all portals
+		if ($ajax) { session_write_close(); }   // so other pages of this user are not held up while the portals are read
 		$res = xm_run($db, $me, !empty($_POST['send']), xm_report_url(), $one);
 		if ($res['busy']) {
-			$_SESSION['xm_flash'] = array('bad', 'A check is already running. Try again in a minute.');
+			$done = array('bad', 'A check is already running. Try again in a minute.');
 		} else {
 			$msg = 'Check finished (' . ($one === '' ? 'all portals' : $one) . '): ' . $res['total'] . ' mismatch(es), ' . $res['new'] . ' new, ' . $res['resolved'] . ' resolved'
 				. ($res['failed'] ? ', ' . $res['failed'] . ' portal(s) could not be checked' : '') . '. Email: ' . $res['mail'] . '.';
-			$_SESSION['xm_flash'] = array($res['failed'] || strpos($res['mail'], 'Failed') === 0 ? 'bad' : 'ok', $msg);
+			$done = array($res['failed'] || strpos($res['mail'], 'Failed') === 0 ? 'bad' : 'ok', $msg);
 		}
 	}
+	if ($ajax) {
+		while (ob_get_level() > 0) { ob_end_clean(); }
+		header('Content-Type: application/json; charset=utf-8');
+		echo json_encode(array('type' => $done[0], 'message' => $done[1]), JSON_INVALID_UTF8_SUBSTITUTE);
+		exit;
+	}
+	$_SESSION['xm_flash'] = $done;
 	header('Location: xperttrack_mismatch_report.php');
 	exit;
 }
@@ -140,8 +151,8 @@ $link = function ($more) use ($state, $portal, $pub, $from, $to) {
   <div class="af-page" style="padding-bottom:0;">
     <div class="af-hero">
       <div><small>Reports</small><h1>Xperttrack Mismatch</h1>
-        <small><?php echo $runs ? 'Last check ' . $e($when($runs[0]['run_on'])) . ' by ' . $e($runs[0]['run_by']) : 'Not checked yet'; ?></small></div>
-      <form class="xm-run" method="post" action="xperttrack_mismatch_report.php" onsubmit="var b=this.querySelector('button');b.disabled=true;b.textContent='Checking...';">
+        <small id="xm-last"><?php echo $runs ?'Last check ' . $e($when($runs[0]['run_on'])) . ' by ' . $e($runs[0]['run_by']) : 'Not checked yet'; ?></small></div>
+      <form class="xm-run" method="post" action="xperttrack_mismatch_report.php">
         <input type="hidden" name="token" value="<?php echo $e($_SESSION['xm_token']); ?>">
         <select class="form-control" name="portal" title="Portal to check"><option value="">All portals</option>
 <?php foreach ($portals as $name) { ?>
@@ -157,8 +168,8 @@ $link = function ($more) use ($state, $portal, $pub, $from, $to) {
     </div>
   </div>
   <div class="af-page" style="padding-bottom:0;">
-<?php if ($flash) { ?><div class="xm-flash <?php echo $e($flash[0]); ?>"><?php echo $e($flash[1]); ?></div><?php } ?>
-    <div class="xm-sum">
+    <div id="xm-flash" aria-live="polite"><?php if ($flash) { ?><div class="xm-flash <?php echo $e($flash[0]); ?>"><?php echo $e($flash[1]); ?></div><?php } ?></div>
+    <div class="xm-sum" id="xm-cards">
 <?php foreach ($portals as $name) {
 	$failed = isset($last[$name]) && empty($last[$name]['ok']);
 	$cls = $failed ? 'fail' : ($open[$name] ? 'has' : '');
@@ -199,7 +210,7 @@ $link = function ($more) use ($state, $portal, $pub, $from, $to) {
     </form>
   </div></div>
   <div class="af-page" style="padding-top:0;">
-    <div class="af-card xm-card">
+    <div class="af-card xm-card" id="xm-list">
       <div class="xm-msg" style="margin-bottom:8px;"><?php echo $count; ?> article(s)<?php echo $count > XM_SHOW ? ', first ' . XM_SHOW . ' shown. The Excel file has all of them.' : ''; ?></div>
       <div class="xm-scroll"><table class="xm-tbl">
         <thead><tr><th>Portal</th><th>Article ID</th><th>Customer / Journal</th><th>Workflow stage</th><th>Portal stage</th><th>Dispatched on</th><th>First detected</th><th>Last seen</th><th>Status</th><th>Days</th></tr></thead>
@@ -222,7 +233,7 @@ $link = function ($more) use ($state, $portal, $pub, $from, $to) {
         </tbody>
       </table></div>
     </div>
-    <div class="af-card xm-card">
+    <div class="af-card xm-card" id="xm-runs">
       <div style="font-weight:700;margin-bottom:8px;">Recent checks</div>
       <div class="xm-scroll" style="max-height:320px;"><table class="xm-tbl">
         <thead><tr><th>When</th><th>By</th><th>Checked</th><th>Mismatches</th><th>New</th><th>Resolved</th><th>Portals not checked</th><th>Email</th></tr></thead>
@@ -244,6 +255,42 @@ $link = function ($more) use ($state, $portal, $pub, $from, $to) {
   </div>
 </div>
 <?php echo scripts(); ?>
+<script>
+/* "Check now" without reloading: run the check, show its message, then refresh only the parts that changed */
+(function () {
+  var form = document.querySelector('form.xm-run'), note = document.getElementById('xm-flash');
+  if (!form || !window.fetch || !window.DOMParser || !window.FormData) { return; }
+  var button = form.querySelector('button[type=submit]'), label = button.innerHTML;
+  function say(type, text) {
+    var box = document.createElement('div');
+    box.className = 'xm-flash ' + type;
+    box.textContent = text;
+    note.innerHTML = '';
+    note.appendChild(box);
+  }
+  function refresh() {
+    return fetch(location.href, { credentials: 'same-origin' }).then(function (r) { return r.text(); }).then(function (html) {
+      var fresh = new DOMParser().parseFromString(html, 'text/html');
+      ['xm-last', 'xm-cards', 'xm-list', 'xm-runs'].forEach(function (id) {
+        var now = document.getElementById(id), next = fresh.getElementById(id);
+        if (now && next) { now.innerHTML = next.innerHTML; }
+      });
+    });
+  }
+  form.addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var data = new FormData(form);
+    button.disabled = true;
+    button.textContent = 'Checking...';
+    note.innerHTML = '';
+    fetch(form.getAttribute('action'), { method: 'POST', body: data, credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch' } })
+      .then(function (r) { return r.json(); })
+      .then(function (res) { say(res.type, res.message); return refresh(); })
+      .catch(function () { say('bad', 'No reply from the server. Reload the page to see whether the check ran.'); })
+      .then(function () { button.disabled = false; button.innerHTML = label; });
+  });
+})();
+</script>
 <?php echo footer(); ?>
 </body>
 </html>
