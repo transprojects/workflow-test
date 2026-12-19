@@ -60,7 +60,7 @@ $where = implode(' AND ', $where);
 $customers = $db->query("SELECT DISTINCT c.id, c.cust_name FROM inw_onedrive_archive m JOIN adm_customer_master c ON c.id = m.cust_id ORDER BY c.cust_name");
 $rows = $db->query("SELECT m.*, c.cust_name, j.j_code FROM inw_onedrive_archive m LEFT JOIN adm_customer_master c ON c.id = m.cust_id LEFT JOIN adm_journals j ON j.j_id = m.j_id
 	WHERE $where ORDER BY m.id DESC LIMIT 300");
-$sum = $db->query("SELECT COUNT(*) AS n, SUM(stored_on IS NOT NULL) AS stored, SUM(IF(stored_on IS NOT NULL, zip_bytes, 0)) AS bytes, SUM(status IN ('queued','uploading','restore_queued','restoring')) AS waiting,
+$sum = $db->query("SELECT COUNT(*) AS n, SUM(stored_on IS NOT NULL) AS stored_n, SUM(IF(stored_on IS NOT NULL, zip_bytes, 0)) AS bytes, SUM(status IN ('queued','uploading','restore_queued','restoring')) AS waiting,
 	SUM(status = 'failed') AS failed FROM inw_onedrive_archive m WHERE $where")->fetch_assoc();
 $only = isset($_GET['history']) ? (int)$_GET['history'] : 0;
 $logs = $db->query("SELECT l.*, m.pub_id, m.stage_folder FROM inw_onedrive_log l LEFT JOIN inw_onedrive_archive m ON m.id = l.archive_id "
@@ -111,7 +111,7 @@ $button = function ($action, $id, $label, $icon) use ($token, $e) {
         <div class="af-field search"><label>Article ID</label><input class="form-control" type="text" name="find" value="<?php echo $e($find); ?>"></div>
         <button class="af-btn primary" style="align-self:flex-end;"><i class="fa fa-search"></i> Show</button>
       </form>
-      <div class="od-msg" style="margin-top:8px;">Stored folders <b><?php echo (int)$sum['stored']; ?></b> (<?php echo $e($size($sum['bytes'])); ?> as zip) &middot; waiting <b><?php echo (int)$sum['waiting']; ?></b> &middot; failed <b class="<?php echo (int)$sum['failed'] ? 'od-bad' : ''; ?>"><?php echo (int)$sum['failed']; ?></b></div>
+      <div class="od-msg" style="margin-top:8px;">Stored folders <b><?php echo (int)$sum['stored_n']; ?></b> (<?php echo $e($size($sum['bytes'])); ?> as zip) &middot; waiting <b><?php echo (int)$sum['waiting']; ?></b> &middot; failed <b class="<?php echo (int)$sum['failed'] ? 'od-bad' : ''; ?>"><?php echo (int)$sum['failed']; ?></b></div>
     </div>
 
     <div class="af-card od-card">
