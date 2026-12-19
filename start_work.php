@@ -1565,19 +1565,10 @@ if($app_res['department_id']==24 && $app_res['stage']=='FP')
 									   placeholder="Corresponding Author Email ID" 
 									   value="<?php echo $app_res['corresponding_mail']; ?>">
 
-									   <?php 
-										if (
-											!isset($app_res['corresponding_mail']) || trim($app_res['corresponding_mail']) === '' ||
-											!isset($app_res['corresponding_author']) || trim($app_res['corresponding_author']) === '' ||
-											!isset($app_res['corresponding_other_author']) || trim($app_res['corresponding_other_author']) === ''
-										) {
-										?>
+									   <?php /* always shown, so the details can be fetched again */ ?>
 											<button type="button" class="btn btn-danger ms-2" id="Author_Validaion">
 												<i class="ace-icon fa fa-check-circle-o align-top bigger-125"></i> Fetch Author Details
 											</button>
-										<?php 
-										}
-										?>
 
 
 
