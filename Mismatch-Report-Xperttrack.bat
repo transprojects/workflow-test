@@ -1,10 +1,5 @@
 @echo off
 cd C:\LAMP\Apache\htdocs\workflow-new
 
-:: Run each PHP script one by one
-php xperttrack-workflow-mismatch-tsp.php
-php xperttrack-workflow-mismatch-eos.php
-php xperttrack-workflow-mismatch-iap.php
-
-:: Optional - add logging
-echo Scripts executed successfully on %date% %time% >> C:\LAMP\Apache\htdocs\workflow-new\cron_log.txt
+:: Run this task EVERY 5 MINUTES. It only sends when a time saved in Reports > Mismatch Email Schedule is due.
+php xperttrack-workflow-mismatch-all.php >> C:\LAMP\Apache\htdocs\workflow-new\cron_log.txt 2>&1
